@@ -1,0 +1,24 @@
+# Rust build output
+/target/
+
+# Local secrets and settings: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# The DIO agent team is installed locally from gen-skeptic/experts (private).
+# It stays on this machine and is never published from this repo.
+/.claude/agents/
+/CLAUDE.local.md
+/.claude/settings.local.json
+
+# Browser-test snapshots written by the Playwright MCP server
+/.playwright-mcp/
+
+# Editor and OS clutter
+.idea/
+.vscode/
+*.swp
+.DS_Store
