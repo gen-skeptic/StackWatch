@@ -1,0 +1,7 @@
+# Pins the Rust compiler for everyone who builds Stack Watch: people, agents and CI.
+# Keep this in step with mise.toml.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-unknown-linux-musl"]
+profile = "minimal"
