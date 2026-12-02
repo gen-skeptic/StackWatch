@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Proposed change | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="agents-list.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch<span class="admin-tag">Admin</span></a><nav class="site-nav" aria-label="Main"><ul><li><a class="nav-agents" href="agents-list.html" aria-current="page">Agents</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Reject is left out because the architecture does not list it for v1; 08 keeps it. Copy-to-clipboard needs script, so download is the only route.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+<div class="proto-flag"><span class="label">Prototype flag</span><p>The agents host name and its sign-in are Erich's decision N2. This prototype does not name the host. Approval is not part of v1: no Approve button exists on any admin page.</p></div>
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="agents-list.html">Agents</a> / <a href="agents-chat.html">Sample agent A</a> / <span aria-current="page">Proposed change</span></nav>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Proposed change</span></h1>
+<p>State: <strong>Pending review</strong>. Proposed by Sample agent A on <time datetime="2026-12-02">2 Dec 2026</time>.</p>
+<div class="panel"><h2>Summary</h2><p>Fix the install command in the guide. 1 file changed.</p>
+<dl class="kv"><dt>Diff hash</dt><dd><code>3f9a1c7e</code> (first 8 characters)</dd></dl></div>
+<section class="panel" aria-labelledby="f1"><h2 id="f1">docs/install.md <span class="status status-word-only">Modified</span></h2><p>1 line added, 1 removed.</p>
+<div class="table-wrap" role="region" aria-label="Diff for docs/install.md" tabindex="0"><pre class="diff"><code><div class="ln ctx"><b aria-hidden="true"> </b><span><span class="visually-hidden">Unchanged: </span>## Install</span></div><div class="ln del"><b aria-hidden="true">-</b><span><span class="visually-hidden">Removed: </span>Run `sw-install --old-flag` to set up.</span></div><div class="ln add"><b aria-hidden="true">+</b><span><span class="visually-hidden">Added: </span>Run `sw-install --setup` to set up.</span></div><div class="ln ctx"><b aria-hidden="true"> </b><span><span class="visually-hidden">Unchanged: </span>Then open the app.</span></div></code></pre></div></section>
+<section class="panel" aria-labelledby="f2"><h2 id="f2">.github/workflows/ci.yml <span class="status status-word-only">Blocked</span></h2><p>The agent also asked to change this file. Workflow files are not allowed. We did not store that part. Rule: paths under .github are blocked.</p></section>
+<div class="notice notice-info"><p><span class="word">Approval is off.</span>Apply this change as a pull request. Approval is not part of v1.</p>
+<p><a href="agents-proposal.html">Download the diff</a> <small>stub</small></p></div>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

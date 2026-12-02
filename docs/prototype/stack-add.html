@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Add or import software | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html" aria-current="page">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Forms submit by GET. The product sends the paste by POST over a 256 KiB limit and never stores or logs the text.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="stacks.html">Stacks</a> / <a href="stack-detail.html">Sample web shop</a> / <span aria-current="page">Add or import</span></nav>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Add or import software</span></h1>
+<p class="lead">Both ways lead to a preview. Nothing is saved until you confirm it.</p>
+<div class="cols-2">
+<section class="panel" aria-labelledby="add-h"><h2 id="add-h">Add software</h2><p>Search by name, then pick the version you run.</p><form class="form" action="stack-add-search.html" method="get"><div class="field"><label for="sw-name">Software name</label><p class="hint" id="sw-name-hint">A product or package name, such as a database, a framework or a Docker image.</p><input id="sw-name" name="sw-name" type="search" aria-describedby="sw-name-hint"></div><div class="actions"><button class="button button-small" type="submit">Search</button></div></form></section>
+<section class="panel" id="paste" aria-labelledby="paste-h"><h2 id="paste-h">Paste or upload a file</h2><form class="form" action="stack-import-preview.html" method="get"><div class="field"><label for="paste-file">Paste a file</label><p class="hint" id="paste-file-hint">We read package.json, package-lock.json (versions 1 to 3) and docker-compose.yml. We detect which one it is.</p><textarea id="paste-file" name="paste-file" class="tall" aria-describedby="paste-file-hint" spellcheck="false"></textarea></div><p class="hint">You do not need to include environment values or secrets. If they are in the file, we ignore them. We keep only names, versions and a fingerprint of the file.</p><div class="actions"><button class="button button-small" type="submit">Preview items</button></div></form><form class="form" action="stack-import-preview.html" method="get"><div class="field"><label for="upload-file">Or upload a file</label><p class="hint" id="upload-file-hint">package.json, package-lock.json or docker-compose.yml, up to 10 MiB. We keep only names, versions and a fingerprint of the file.</p><input id="upload-file" name="upload-file" type="file" aria-describedby="upload-file-hint" accept=".json,.yml,.yaml"></div><div class="actions"><button class="button button-small" type="submit">Preview items</button></div></form></section>
+</div>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Sample web shop | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html" aria-current="page">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> The filter form submits by GET to a static page and does not filter.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="stacks.html">Stacks</a> / <span aria-current="page">Sample web shop</span></nav>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Sample web shop</span></h1>
+<p>Personal. 11 items.</p>
+<div class="actions"><a class="button button-primary" href="stack-add.html">Add or import</a><a class="button button-small" href="stack-items.html">Items</a><a class="button button-small" href="stack-move.html">Move to a team</a></div>
+
+<div class="panel"><h2 id="counts">1 malicious package, 2 actively exploited, 1 known vulnerability, 1 end of life, 1 end of life soon</h2>
+<p>1 item has no known issues. 4 items could not be fully checked: <a href="stack-detail.html#items">see which</a>.</p></div>
+<div class="section-heading"><h2 id="fresh"><span class="prompt" aria-hidden="true">&gt;_</span> Data freshness</h2></div>
+<dl class="kv">
+<dt>CISA KEV</dt><dd><time datetime="2026-12-02">2 Dec 2026, 07:00 UTC</time>. Within 3 hours.</dd>
+<dt>OSV.dev</dt><dd><time datetime="2026-12-02">2 Dec 2026, 07:00 UTC</time>. Within 3 hours.</dd>
+<dt>endoflife.date</dt><dd><time datetime="2026-12-02">2 Dec 2026, 06:00 UTC</time>. Within 24 hours.</dd>
+</dl>
+<div class="section-heading"><h2 id="items"><span class="prompt" aria-hidden="true">&gt;_</span> Items</h2></div>
+<form class="form form-inline" action="stack-detail.html" method="get" aria-label="Filter findings"><div class="field"><label for="f-status">Status</label><select id="f-status" name="f-status"><option value="all" selected>All</option><option value="malware">Malicious package</option><option value="kev">Actively exploited</option><option value="vuln">Known vulnerability</option><option value="eolsoon">End of life soon</option><option value="eol">End of life</option><option value="clean">No known issues</option><option value="unknown">Not fully checked</option></select></div><div class="field"><label for="f-source">Source</label><select id="f-source" name="f-source"><option value="all" selected>All</option><option value="kev">CISA KEV</option><option value="osv">OSV</option><option value="eol">endoflife.date</option></select></div><div class="actions"><button class="button button-small" type="submit">Apply filter</button></div></form>
+<div class="table-wrap" role="region" aria-labelledby="t-findings" tabindex="0"><table class="table"><caption id="t-findings">Items in Sample web shop, 11 of 11, highest status first</caption><thead><tr><th scope="col">Item</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Last checked</th></tr></thead><tbody><tr><th scope="row"><a href="finding-malware.html">sample-install-helper</a><small>npm package, locked</small></th><td><span class="mono">1.0.3</span></td><td><span class="status status-malware"><span class="mark" aria-hidden="true">[x]</span>Malicious package</span></td><td>OSV</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-detail.html">example-web-framework</a><small>npm package, locked</small></th><td><span class="mono">4.2.1</span></td><td><span class="status status-kev"><span class="mark" aria-hidden="true">[!]</span>Actively exploited</span><small>Your version is affected</small></td><td>CISA KEV, OSV</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-product.html">ExampleDB</a><small>Product, from Docker image example/db:9.1</small></th><td><span class="mono">9.1</span></td><td><span class="status status-kev"><span class="mark" aria-hidden="true">[!]</span>Actively exploited</span><small>Product-level: check your version</small></td><td>CISA KEV</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-vuln.html">demo-image-lib</a><small>PyPI package, pinned</small></th><td><span class="mono">2.0.0</span></td><td><span class="status status-vuln"><span class="mark" aria-hidden="true">[+]</span>Known vulnerability</span><small>1 advisory</small></td><td>OSV</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-eol.html">Sample Runtime</a><span class="ack-tag">Acknowledged</span><small>Product, typed</small></th><td><span class="mono">14</span></td><td><span class="status status-eol"><span class="mark" aria-hidden="true">[-]</span>End of life</span><small>Since 30 Apr 2026</small></td><td>endoflife.date</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-eolsoon.html">Example Cache</a><small>Product, typed</small></th><td><span class="mono">6.0</span></td><td><span class="status status-eolsoon"><span class="mark" aria-hidden="true">[~]</span>End of life in 28 days</span><small>30 Dec 2026</small></td><td>endoflife.date</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-clean.html">sample-util</a><small>npm package, locked</small></th><td><span class="mono">1.4.0</span></td><td><span class="status status-clean"><span class="dot" aria-hidden="true"></span>No known issues</span></td><td>OSV</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-partly.html">sample-logger</a><small>npm package, range</small></th><td><span class="mono">^2.3.0</span></td><td><span class="status status-unknown"><span class="mark" aria-hidden="true">[?]</span>Partly checked</span><small>Add your lockfile</small></td><td>OSV</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-notchecked.html">example-queue</a><small>Maven package</small></th><td><span class="mono">3.1.0</span></td><td><span class="status status-unknown"><span class="mark" aria-hidden="true">[?]</span>Not checked yet</span><small>We do not check Maven yet</small></td><td>None</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-notmatched.html">ExampleSQL</a><small>Product, typed</small></th><td><span class="mono">8.0</span></td><td><span class="status status-unknown"><span class="mark" aria-hidden="true">[?]</span>Not matched</span><small>Pick the product</small></td><td>None</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr><tr><th scope="row"><a href="finding-possible.html">demo-name-guess</a><small>Product, typed</small></th><td><span class="mono">2.2</span></td><td><span class="status status-unknown"><span class="mark" aria-hidden="true">[?]</span>Possible match, please confirm</span></td><td>None</td><td><time datetime="2026-12-02">2 Dec 2026</time></td></tr></tbody></table></div>
+<p class="hint">Statuses: <a href="help.html#statuses">what each one means</a>. The list does not update while you read it. When something changes we show "New findings. Refresh" here.</p>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

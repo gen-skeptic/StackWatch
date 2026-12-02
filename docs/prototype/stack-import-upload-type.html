@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Upload error: wrong file type | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html" aria-current="page">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Nothing was uploaded or saved.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="stacks.html">Stacks</a> / <a href="stack-detail.html">Sample web shop</a> / <a href="stack-add.html">Add or import</a> / <span aria-current="page">Error</span></nav>
+<div class="notice notice-error" role="alert" tabindex="-1"><p><strong>There is a problem</strong></p><ul><li><a href="#upload-file">We cannot read that kind of file. Upload a package.json, package-lock.json or docker-compose.yml.</a></li></ul></div>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Add or import software</span></h1>
+<form class="form" action="stack-import-preview.html" method="get"><div class="field"><label for="upload-file">Or upload a file</label><p class="hint" id="upload-file-hint">package.json, package-lock.json or docker-compose.yml, up to 10 MiB.</p><p class="field-error" id="upload-file-err"><span class="word">Error</span>We cannot read that kind of file. Upload a package.json, package-lock.json or docker-compose.yml.</p><input id="upload-file" name="upload-file" type="file" aria-describedby="upload-file-hint upload-file-err" aria-invalid="true" accept=".json,.yml,.yaml"></div><div class="actions"><button class="button button-small" type="submit">Preview items</button></div></form>
+</section>
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

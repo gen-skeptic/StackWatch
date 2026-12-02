@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Acknowledge a finding: error | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html" aria-current="page">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Submitting goes to the acknowledged state. The product shows the error page when the note is empty.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="stacks.html">Stacks</a> / <a href="stack-detail.html">Sample web shop</a> / <a href="finding-detail.html">example-web-framework 4.2.1</a> / <span aria-current="page">Acknowledge</span></nav>
+<div class="notice notice-error" role="alert" tabindex="-1"><p><strong>There is a problem</strong></p><ul><li><a href="#ack-note">Add a note. We ask for one on actively exploited findings and malicious packages.</a></li></ul></div>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Acknowledge a finding</span></h1>
+<p class="lead">Actively exploited: SAMPLE-KEV-0001 on example-web-framework 4.2.1.</p>
+<p>Acknowledging keeps the finding in your list and makes it quiet. It does not fix anything, and it does not hide it from your team. We tell you if the finding changes.</p>
+<form class="form" action="finding-detail-acknowledged.html" method="get"><div class="field"><label for="ack-note">Note for your team</label><p class="hint" id="ack-note-hint">Required for actively exploited findings and malicious packages. Say what you decided or when you will fix it.</p><p class="field-error" id="ack-note-err"><span class="word">Error</span>Add a note. We ask for one on actively exploited findings and malicious packages.</p><textarea id="ack-note" name="ack-note" aria-describedby="ack-note-hint ack-note-err" aria-invalid="true" spellcheck="false"></textarea></div><div class="actions"><button class="button button-primary" type="submit">Acknowledge finding</button><a class="button button-link" href="finding-detail.html">Cancel</a></div></form>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

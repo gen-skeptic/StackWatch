@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Add or import software: error | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html" aria-current="page">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> The entered text is kept in the field (3.3.7).</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="stacks.html">Stacks</a> / <a href="stack-detail.html">Sample web shop</a> / <a href="stack-add.html">Add or import</a> / <span aria-current="page">Error</span></nav>
+<div class="notice notice-error" role="alert" tabindex="-1"><p><strong>There is a problem</strong></p>
+<ul><li><a href="#paste-file">We could not read that file. It does not look like a package.json, package-lock.json or docker-compose.yml. Nothing was saved.</a></li></ul></div>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Add or import software</span></h1>
+<form class="form" action="stack-import-preview.html" method="get"><div class="field"><label for="paste-file">Paste a file</label><p class="hint" id="paste-file-hint">We read package.json, package-lock.json (versions 1 to 3) and docker-compose.yml.</p><p class="field-error" id="paste-file-err"><span class="word">Error</span>We could not read that file. Check that you pasted the whole file, and that it is one of the three types above. Files can be up to 256 KiB when pasted, or 10 MiB for a lockfile upload.</p><textarea id="paste-file" name="paste-file" class="tall" aria-describedby="paste-file-hint paste-file-err" aria-invalid="true" spellcheck="false">name: sample
+build: not a supported file</textarea></div><div class="actions"><button class="button button-primary" type="submit">Preview items</button></div></form>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>
