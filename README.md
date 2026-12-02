@@ -36,11 +36,11 @@ StackWatch reads public, keyless sources and matches them against your stack.
 
 ## >_ Sign-in
 
-Create an account with Google, GitHub or Microsoft Entra ID. Accounts are managed in Authentik, and an account opens StackWatch only.
+People will sign up with Google, GitHub or Microsoft Entra ID. StackWatch will have its own Authentik instance, used only for its public accounts, so those accounts will be kept separate from every other service.
 
 ## >_ Status
 
-StackWatch is in early development. This repository holds the toolchain setup; the application code hasn't been written yet. This section will change as features land, and it will only describe what actually works.
+StackWatch is in early development. This repository holds the toolchain setup; the application code hasn't been written yet. This section will change as features land, and it will only describe what actually works. The research notes behind the design are in [docs/README.md](docs/README.md).
 
 ## >_ Develop
 

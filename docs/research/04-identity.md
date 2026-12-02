@@ -1,5 +1,8 @@
 # StackWatch identity: keeping enrolled users out of other applications
 
+> [!IMPORTANT]
+> This note is superseded. On 2026-12-01 Erich chose a dedicated Authentik instance for StackWatch, so the shared-instance design below is not planned. Quality review found that its deny-list fails open for accounts from other enrollment routes, for applications added later and for Pangolin auto-provisioning. The current design is in [04-identity-setup.md](04-identity-setup.md).
+
 Retrieved and re-verified 2026-12-01 from public documentation on `docs.goauthentik.io` only (Firecrawl). Prepared by an AI agent for the architecture step. Nothing here was run, tested or measured, and nothing was read from any live system. The authentik docs describe the current docs site; the instance version is not known, and some behaviour is version-gated (for example, hiding applications changed in 2026.5, per [Manage applications](https://docs.goauthentik.io/add-secure-apps/applications/manage_apps/#hide-applications)).
 
 Labels:
