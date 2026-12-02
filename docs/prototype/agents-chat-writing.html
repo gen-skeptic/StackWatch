@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Chat with Sample agent A: writing | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="agents-list.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch<span class="admin-tag">Admin</span></a><nav class="site-nav" aria-label="Main"><ul><li><a class="nav-agents" href="agents-list.html" aria-current="page">Agents</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+<div class="proto-flag"><span class="label">Prototype flag</span><p>The agents host name and its sign-in are Erich's decision N2. This prototype does not name the host. Approval is not part of v1: no Approve button exists on any admin page.</p></div>
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="agents-list.html">Agents</a> / <span aria-current="page">Sample agent A</span></nav>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Chat with Sample agent A</span></h1>
+<p class="hint">Model <code>claude-example-model-1</code>. Approval is not part of v1.</p>
+
+<ol class="transcript" aria-label="Transcript">
+<li><span class="who">You</span><p>Check the draft install guide for wrong steps.</p></li>
+<li><span class="who">Sample agent A</span><p>Step 3 uses an old command name. I proposed a change to the guide.</p><p><a href="agents-proposal.html">Review the proposed change</a></p></li>
+</ol>
+<p id="status" class="chat-status" role="status">Writing</p>
+<form class="form" action="agents-chat.html" method="get"><div class="field"><label for="chat-msg">Message</label><p class="hint" id="chat-msg-hint">Agents see public repository files only. Do not paste secrets.</p><textarea id="chat-msg" name="chat-msg" aria-describedby="chat-msg-hint" spellcheck="false"></textarea></div><div class="actions"><button class="button button-primary" type="submit">Send</button><form action="agents-chat.html" method="get"><button class="button button-small" type="submit">Stop</button></form></div></form>
+<p class="hint">Reply text is not announced as it arrives. Only the status words are: Waiting, Thinking, Writing, Done, Stopped, and Console paused when the spend limit is reached. Without JavaScript the server finishes the reply and returns the whole page.</p>
+<p class="hint">Prototype: <a href="agents-chat-writing.html">Writing</a>, <a href="agents-chat-paused.html">Console paused</a>, <a href="agents-chat-ghlimit.html">GitHub limit</a>.</p>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

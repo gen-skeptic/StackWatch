@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Sample ops team | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html" aria-current="page">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Role changes and Remove are plain links to confirmation pages.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="teams.html">Teams</a> / <span aria-current="page">Sample ops team</span></nav>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Sample ops team</span></h1>
+
+<p>Owner: manages members and the team. Editor: changes stacks. Viewer: reads.</p>
+<div class="section-heading"><h2 id="members"><span class="prompt" aria-hidden="true">&gt;_</span> Members</h2></div>
+<div class="table-wrap" role="region" aria-labelledby="t-members" tabindex="0"><table class="table"><caption id="t-members">Members of Sample ops team</caption><thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Joined</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">Sample User (you)</th><td>Owner</td><td><time datetime="2026-12-01">1 Dec 2026</time></td><td><a href="team-role-lastowner.html">Change role<span class="visually-hidden"> of Sample User</span></a></td></tr><tr><th scope="row">Sample Member B</th><td>Editor</td><td><time datetime="2026-11-20">20 Nov 2026</time></td><td><a href="team-role.html">Change role<span class="visually-hidden"> of Sample Member B</span></a> <a href="member-remove.html">Remove<span class="visually-hidden"> Sample Member B</span></a></td></tr><tr><th scope="row">Sample Member C</th><td>Viewer</td><td><time datetime="2026-11-25">25 Nov 2026</time></td><td><a href="team-role.html">Change role<span class="visually-hidden"> of Sample Member C</span></a> <a href="member-remove.html">Remove<span class="visually-hidden"> Sample Member C</span></a></td></tr></tbody></table></div>
+<div class="actions"><a class="button button-link" href="team-leave.html">Leave this team</a><a class="button button-link" href="team-delete.html">Delete this team</a></div>
+<div class="section-heading"><h2 id="invite"><span class="prompt" aria-hidden="true">&gt;_</span> Invite someone</h2></div>
+<p>Invites are links. Anyone you give the link to can join once, with the role you pick. We do not email invites.</p>
+<form class="form" action="invite-created.html" method="get"><div class="field"><label for="invite-role">Role</label><select id="invite-role" name="invite-role"><option value="editor" selected>Editor</option><option value="viewer">Viewer</option><option value="owner">Owner</option></select></div><div class="actions"><button class="button button-primary" type="submit">Create invite link</button></div></form>
+<div class="section-heading"><h2 id="pending"><span class="prompt" aria-hidden="true">&gt;_</span> Pending invites</h2></div>
+<div class="table-wrap" role="region" aria-labelledby="t-invites" tabindex="0"><table class="table"><caption id="t-invites">Pending invites</caption><thead><tr><th scope="col">Role</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Created by</th><th scope="col">Action</th></tr></thead><tbody><tr><th scope="row">Editor</th><td><time datetime="2026-12-01">1 Dec 2026</time></td><td><time datetime="2026-12-08">8 Dec 2026</time></td><td>Sample User</td><td><form action="team-detail-revoked.html" method="get"><button class="button button-small" type="submit">Revoke</button></form></td></tr></tbody></table></div>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

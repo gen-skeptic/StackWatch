@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Know when your software becomes a risk | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="index.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="about-data.html">About our data</a></li><li><a href="sign-in.html">Sign in</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Sync times are sample values. In the product they show real times, or nothing.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+<div class="proto-flag"><span class="label">Prototype flag</span><p>The site-grade line and the statement that your list is not sent to sources assume decisions D13 (sites), D17 (local matching) and N5 (link-only email), all pending Erich.</p></div>
+
+<section class="hero stack-list" aria-labelledby="hero-title">
+<h1 id="hero-title">Tell it what software you run. <em>It tells you when something becomes dangerous.</em></h1>
+<div class="proto-flag"><span class="label">Prototype flag</span><p>The headline claim is Erich's to approve (honesty of a public claim). Alerts are best effort and source data can lag, so he may want it softened.</p></div>
+<p class="lead">StackWatch checks the list you give it against CISA's exploited list, OSV.dev and endoflife.date, and emails you when a status changes. It does not see inside your systems, and it cannot say your software is safe.</p>
+<div class="actions"><a class="button button-primary" href="sign-in.html">Sign in or create an account</a><a class="button button-link" href="help.html#statuses">How the statuses work</a></div>
+</section>
+<section class="stack-list" aria-labelledby="how">
+<div class="section-heading"><h2 id="how"><span class="prompt" aria-hidden="true">&gt;_</span> How it works</h2></div>
+<ol class="steps">
+<li><h3>List what you run</h3><p>Type product names and versions, or paste a package.json, package-lock.json or docker-compose.yml. We keep the names and versions we read, never the file itself.</p></li>
+<li><h3>We check it</h3><p>We match your list against the sources below on our own servers. Your list is not sent to those sources.</p></li>
+<li><h3>You get a short email</h3><p>When something changes status, we email a count and the highest status. The email names no software. You sign in to see which items.</p></li>
+</ol>
+</section>
+<section class="stack-list" aria-labelledby="statuses">
+<div class="section-heading"><h2 id="statuses"><span class="prompt" aria-hidden="true">&gt;_</span> What a status can tell you</h2></div>
+<div class="cols-3">
+<div class="panel-cut"><h3>Actively exploited</h3><p>CISA lists a flaw in this software as used in attacks. We say whether your version is affected or only the product.</p></div>
+<div class="panel-cut"><h3>Known vulnerability</h3><p>OSV.dev lists an advisory that affects the version you gave us.</p></div>
+<div class="panel-cut"><h3>End of life</h3><p>The vendor stopped supporting this release, or will soon. We tell you the date.</p></div>
+</div>
+<p>"No known issues" means the sources list nothing for your version at the time we checked. It does not mean your software is safe.</p>
+</section>
+<section class="stack-list" aria-labelledby="data">
+<div class="section-heading"><h2 id="data"><span class="prompt" aria-hidden="true">&gt;_</span> Where the data comes from</h2></div>
+<div class="table-wrap" role="region" aria-labelledby="t-sources" tabindex="0"><table class="table"><caption id="t-sources">Where the data comes from</caption><thead><tr><th scope="col">Source</th><th scope="col">Used for</th><th scope="col">Last successful sync</th></tr></thead><tbody><tr><th scope="row">CISA Known Exploited Vulnerabilities</th><td>Actively exploited flaws</td><td><time datetime="2026-12-02">2 Dec 2026, 07:00 UTC</time> <small>sample value</small></td></tr><tr><th scope="row">OSV.dev (npm, PyPI, Go, crates.io)</th><td>Known vulnerabilities and malicious packages</td><td><time datetime="2026-12-02">2 Dec 2026, 07:00 UTC</time> <small>sample value</small></td></tr><tr><th scope="row">endoflife.date</th><td>End-of-life dates</td><td><time datetime="2026-12-02">2 Dec 2026, 06:00 UTC</time> <small>sample value</small></td></tr><tr><th scope="row">MDN HTTP Observatory</th><td>Security header grades for sites you own</td><td>Per site, weekly</td></tr></tbody></table></div>
+<p>Read <a href="about-data.html">About our data</a> for licenses, freshness limits and what we do not check.</p>
+</section>
+<section class="stack-list" aria-labelledby="store">
+<div class="section-heading"><h2 id="store"><span class="prompt" aria-hidden="true">&gt;_</span> What we store</h2></div>
+<ul>
+<li>The names and versions you list, and your teams.</li>
+<li>The alert address you add and verify. We do not use the email address your sign-in provider has.</li>
+<li>Websites you add, once you show you own them.</li>
+</ul>
+<p><a href="about-data.html#what-we-store">Full list, including what leaves StackWatch</a></p>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

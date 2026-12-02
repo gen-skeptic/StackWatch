@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Review changes before applying | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html" aria-current="page">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+
+<section class="stack-list">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="stacks.html">Stacks</a> / <a href="stack-detail.html">Sample web shop</a> / <a href="stack-add.html">Add or import</a> / <span aria-current="page">Compare</span></nav>
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Review changes before applying</span></h1>
+<p class="lead">This file matches an earlier import from package-lock.json. We compared them.</p>
+<div class="panel"><h2>2 added, 1 updated, 1 removed, 7 unchanged</h2>
+<p>2 items you added by hand are kept. An import never removes items you added by hand.</p></div>
+<div class="table-wrap" role="region" aria-labelledby="t-reconcile" tabindex="0"><table class="table"><caption id="t-reconcile">Changes from package-lock.json, 4 items change</caption><thead><tr><th scope="col">Item</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th><th scope="col">What happens</th></tr></thead><tbody><tr><th scope="row">example-web-framework</th><td><span class="mono">4.2.1</span></td><td><span class="mono">4.2.4</span></td><td>Updated</td><td>Keeps its item and its acknowledgement. Findings that no longer apply close as 'version changed'.</td></tr><tr><th scope="row">sample-new-tool</th><td>None</td><td><span class="mono">1.0.0</span></td><td>Added</td><td>A new item. It can send an alert if it has findings.</td></tr><tr><th scope="row">sample-other-lib</th><td>None</td><td><span class="mono">0.4.1</span></td><td>Added</td><td>A new item. It can send an alert if it has findings.</td></tr><tr><th scope="row">sample-old-lib</th><td><span class="mono">2.1.0</span></td><td>None</td><td>Removed</td><td>Its findings close as 'item removed'.</td></tr></tbody></table></div>
+<p class="hint">If a lockfile has two versions of one package, each is its own item. Removing the nested copy removes only that item.</p>
+<form class="form" action="stack-reconcile-done.html" method="get"><div class="actions"><button class="button button-primary" type="submit">Apply changes</button><a class="button button-link" href="stack-add.html">Cancel</a></div></form>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

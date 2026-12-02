@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Account | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html" aria-current="page">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> The appearance form saves a cookie in the product and renders data-theme on the server.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+
+
+<section class="stack-list">
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Account</span></h1>
+<div class="section-heading"><h2 id="profile-h"><span class="prompt" aria-hidden="true">&gt;_</span> Profile</h2></div>
+<form class="form" action="account.html" method="get"><div class="field"><label for="display-name">Display name</label><p class="hint" id="display-name-hint">Shown to your teammates.</p><input id="display-name" name="display-name" type="text" value="Sample User" autocomplete="name" aria-describedby="display-name-hint"></div><div class="actions"><button class="button button-small" type="submit">Save name</button></div></form>
+<div class="section-heading"><h2 id="alert-address-h"><span class="prompt" aria-hidden="true">&gt;_</span> Alert address</h2></div>
+<dl class="kv"><dt>Address</dt><dd>n&bull;&bull;&bull;&bull;@example.com <span class="status status-clean"><span class="dot" aria-hidden="true"></span>Verified</span></dd><dt>Verified on</dt><dd><time datetime="2026-12-02">2 Dec 2026</time></dd></dl>
+<p>We do not show or use the email address your sign-in provider has. Changing the address means verifying the new one first.</p>
+<p><a class="button button-small" href="onboarding-email.html">Change address</a></p>
+<div class="section-heading"><h2 id="appearance-h"><span class="prompt" aria-hidden="true">&gt;_</span> Appearance</h2></div>
+<form class="form" action="account.html" method="get"><fieldset><legend>Theme</legend><div class="check"><input type="radio" id="th-auto" name="theme" value="th-auto" checked><div><label for="th-auto">Match my device</label></div></div><div class="check"><input type="radio" id="th-mocha" name="theme" value="th-mocha"><div><label for="th-mocha">Dark (Mocha)</label></div></div><div class="check"><input type="radio" id="th-latte" name="theme" value="th-latte"><div><label for="th-latte">Light (Latte)</label></div></div></fieldset><div class="actions"><button class="button button-small" type="submit">Save appearance</button></div></form>
+<div class="section-heading"><h2 id="signout-h"><span class="prompt" aria-hidden="true">&gt;_</span> Sign out</h2></div>
+<div class="cols-2">
+<div class="panel"><h3>This device</h3><p>Ends your session here.</p><form action="logout-handoff.html" method="get"><button class="button button-small" type="submit">Sign out</button></form></div>
+<div class="panel"><h3>Everywhere</h3><p>Ends every session on every device, including this one.</p><form action="logout-handoff.html" method="get"><button class="button button-small" type="submit">Sign out everywhere</button></form></div>
+</div>
+<div class="section-heading"><h2 id="data-h"><span class="prompt" aria-hidden="true">&gt;_</span> Your data</h2></div>
+<p>Download a JSON file with the data we hold about you.</p>
+<p><a class="button button-small" href="account-export.html">Download my data</a></p>
+<div class="section-heading"><h2 id="delete-h"><span class="prompt" aria-hidden="true">&gt;_</span> Delete account</h2></div>
+<div class="panel danger"><p>This deletes your stacks, alerts and team memberships. You cannot undo it.</p><p><a class="button button-danger" href="account-delete.html">Delete account</a></p></div>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>

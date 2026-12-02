@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+
+<title>Alert settings: saved | StackWatch</title>
+<link rel="stylesheet" href="assets/stackwatch-prototype.css">
+<script src="assets/prototype.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html" aria-current="page">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html">Account</a></li></ul></nav></div></header>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Forms submit by GET. No mail is sent.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<main id="main" tabindex="-1" class="container">
+<div class="proto-flag"><span class="label">Prototype flag</span><p>Link-only email is Erich's decision N5, recommended option (a). If he picks option (b), the sample emails and the copy on this page change, and the privacy statements elsewhere stop being true.</p></div>
+
+<section class="stack-list">
+<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Alert settings</span></h1>
+<div class="notice notice-success" role="status"><p><span class="word">Saved.</span> Your alert settings are updated.</p></div>
+<p class="lead">These settings are yours. Teammates choose their own. Alerts go to the address you verified: n&bull;&bull;&bull;&bull;@example.com. <a href="account.html#alert-address-h">Change it</a></p>
+<div class="panel"><h2>What an alert email says</h2><p>It says how many new findings there are and the highest status. It never names your software, versions, stacks or advisories. You sign in to see the details. We never send an all-clear email. <a href="alert-email-sample.html">See sample emails</a></p></div>
+<form class="form" action="alerts-saved.html" method="get"><fieldset><legend>Tell me when</legend><div class="check"><input type="checkbox" id="k-malware" name="kinds" checked><div><label for="k-malware">Malicious package</label></div></div><div class="check"><input type="checkbox" id="k-kev" name="kinds" checked><div><label for="k-kev">Actively exploited</label></div></div><div class="check"><input type="checkbox" id="k-vuln" name="kinds" checked><div><label for="k-vuln">Known vulnerability</label></div></div><div class="check"><input type="checkbox" id="k-eolsoon" name="kinds" checked><div><label for="k-eolsoon">End of life soon</label></div></div><div class="check"><input type="checkbox" id="k-eol" name="kinds" checked><div><label for="k-eol">End of life</label></div></div></fieldset><div class="field"><label for="eol-lead">End-of-life lead time</label><p class="hint" id="eol-lead-hint">"End of life soon" starts this long before the end-of-support date.</p><select id="eol-lead" name="eol-lead" aria-describedby="eol-lead-hint"><option value="30">30 days</option><option value="60">60 days</option><option value="90" selected>90 days</option><option value="180">180 days</option></select></div><fieldset><legend>How to send</legend><div class="check"><input type="radio" id="d-immediate" name="delivery" value="d-immediate" checked aria-describedby="d-immediate-hint"><div><label for="d-immediate">Immediately</label><p class="hint" id="d-immediate-hint">One email for each change, up to 20 a day. After that, changes wait for the daily summary.</p></div></div><div class="check"><input type="radio" id="d-digest" name="delivery" value="d-digest" aria-describedby="d-digest-hint"><div><label for="d-digest">Once a day</label><p class="hint" id="d-digest-hint">One email a day at 13:00 UTC with everything new.</p></div></div></fieldset><div class="actions"><button class="button button-primary" type="submit">Save settings</button></div></form>
+<form class="form" action="alerts-test-sent.html" method="get"><div class="actions"><button class="button button-small" type="submit">Send a test alert</button></div></form>
+<div class="section-heading"><h2 id="recent"><span class="prompt" aria-hidden="true">&gt;_</span> Recent alerts</h2></div>
+<div class="table-wrap" role="region" aria-labelledby="t-hist" tabindex="0"><table class="table"><caption id="t-hist">Alerts sent to you</caption><thead><tr><th scope="col">Sent</th><th scope="col">What changed</th><th scope="col" class="num">Count</th><th scope="col">Highest status</th></tr></thead><tbody><tr><th scope="row"><time datetime="2026-12-02">2 Dec 2026</time></th><td>First check summary</td><td class="num">7</td><td>Actively exploited</td></tr><tr><th scope="row"><time datetime="2026-12-01">1 Dec 2026</time></th><td>New findings</td><td class="num">1</td><td>Known vulnerability</td></tr></tbody></table></div>
+</section>
+
+</main>
+<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="help.html">Help</a></li><li><a href="about-data.html">About our data</a></li><li><a href="screen-map.html">Prototype screen map</a></li></ul></nav><p>StackWatch is a prototype. It checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
+</body>
+</html>
