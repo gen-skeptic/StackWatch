@@ -1,6 +1,8 @@
 # StackWatch documentation
 
-**Architecture:** [architecture.md](architecture.md) (draft, P09 step 3) proposes settlements of the cross-note conflicts below, with conflict 2 awaiting Erich, and gives a recommendation on each decision. The conflicts section on this page is updated after review.
+**Architecture:** [architecture.md](architecture.md) (approved by Erich on 2026-12-02, P09 step 7) settles the cross-note conflicts below, including conflict 2 (verify a site by DNS TXT record before any scan), and recommends on each decision. Erich decided the open items on the same day; the sprint plan records which. The conflicts section on this page is updated after review.
+
+**Sprint plan:** [sprint-plan.md](sprint-plan.md) (P09 step 9) turns the architecture's work packages into ten two-week sprints, with phase 0 and phase 1 broken into stories.
 
 ## >_ Research notes
 
