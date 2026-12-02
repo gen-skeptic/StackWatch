@@ -15,6 +15,6 @@ mod tests {
 
     #[test]
     fn banner_names_the_binary() {
-        assert!(banner().starts_with("stackwatch "));
+        assert!(banner().starts_with("PLANTED-FAILURE"));
     }
 }
