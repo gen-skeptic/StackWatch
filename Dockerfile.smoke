@@ -1,0 +1,11 @@
+# Throwaway smoke image: Alpine Rust builder (D30), distroless static nonroot runtime (D29).
+FROM rust:1.100.1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS build
+RUN apk add --no-cache musl-dev
+WORKDIR /src
+COPY smoke-crate/ ./
+RUN cargo build --release --locked --target x86_64-unknown-linux-musl
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=build /src/target/x86_64-unknown-linux-musl/release/smoke /smoke
+USER nonroot:nonroot
+ENTRYPOINT ["/smoke"]
