@@ -1,5 +1,7 @@
 # StackWatch documentation
 
+**Architecture:** [architecture.md](architecture.md) (draft, P09 step 3) proposes settlements of the cross-note conflicts below, with conflict 2 awaiting Erich, and gives a recommendation on each decision. The conflicts section on this page is updated after review.
+
 ## >_ Research notes
 
 This folder holds the research an AI agent team wrote for StackWatch before the architecture step. The notes were retrieved on 2026-12-01.
