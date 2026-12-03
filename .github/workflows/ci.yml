@@ -14,6 +14,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  SQLX_OFFLINE: "true"
 jobs:
   fmt:
     runs-on: ubuntu-24.04
@@ -51,6 +52,34 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup show active-toolchain
       - run: cargo test --locked --workspace
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        # CI version while WP14 verifies the deployment major.
+        image: docker.io/library/postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+        env:
+          POSTGRES_PASSWORD: stackwatch_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username=postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain
+      - name: PostgreSQL integration tests
+        env:
+          DATABASE_URL: postgres://postgres:stackwatch_ci@127.0.0.1:5432/postgres?sslmode=disable
+        run: cargo test --locked --test database -- --ignored
   deny:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -208,7 +237,7 @@ jobs:
   # A skipped or cancelled job counts as a failure.
   ci-gate:
     if: always()
-    needs: [fmt, clippy, test, deny, lint, pin-check, zizmor, codeql]
+    needs: [fmt, clippy, test, database, deny, lint, pin-check, zizmor, codeql]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

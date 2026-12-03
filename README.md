@@ -51,6 +51,8 @@ StackWatch is written in Rust. The compiler version is pinned in [`rust-toolchai
 
 Build and test with `cargo test --locked --workspace`. Run a role with `cargo run -- serve`, `worker` or `agents`; each reads its settings from environment variables, listed in [docs/runbook/configuration.md](docs/runbook/configuration.md).
 
+`cargo run -- migrate` applies the embedded migrations and exits. To run the database integration tests locally, set `DATABASE_URL` to a disposable PostgreSQL instance with a test superuser and run `cargo test --locked --test database -- --ignored`. SQLx creates and drops separate databases for the tests.
+
 ## >_ License
 
 [MIT](LICENSE)
