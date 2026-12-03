@@ -1,12 +1,11 @@
-//! The three roles. Each role module has `app(state) -> Router`, shared by
-//! `main` and the router tests. [`run`] binds the listener and serves that
+//! The three roles. Each role module has an `app(state)` function shared by
+//! [`run`] and the router tests. `run` binds the listener and serves that
 //! router until a shutdown future completes.
 //!
-//! Real behaviour arrives with later stories: middleware (SW-011), health and
-//! metrics (SW-012), readiness and migrations (SW-013), the UI (SW-021), the
-//! scheduler and the agents page. Until then each role serves one skeleton
-//! route, `GET /_skeleton`, which reports the role, the injected clock and the
-//! configured base URL. Remove it when the first real route of the role lands.
+//! `serve` and `agents` are wrapped by the shared stack in `web` (security
+//! headers, authorization, 404 rule, error pages). Real routes arrive with
+//! later stories: health and metrics (SW-012), readiness and migrations
+//! (SW-013), the UI (SW-021), the scheduler and the agents page.
 
 pub mod agents;
 pub mod serve;
@@ -62,6 +61,13 @@ pub struct PublicState {
     pub oidc_issuer: Issuer,
 }
 
+impl PublicState {
+    /// The Content-Security-Policy for this role's pages.
+    pub fn csp(&self) -> axum::http::HeaderValue {
+        crate::web::headers::content_security_policy(self.oidc_issuer.as_str())
+    }
+}
+
 /// State for the `worker` role.
 #[derive(Clone)]
 pub struct WorkerState {
@@ -96,7 +102,8 @@ pub async fn run(
                 clock,
                 public_base_url: c.public_base_url,
                 oidc_issuer: c.oidc_issuer,
-            }),
+            })
+            .into_router(),
         ),
         Config::Agents(c) => (
             c.common.listen,
@@ -104,7 +111,8 @@ pub async fn run(
                 clock,
                 public_base_url: c.public_base_url,
                 oidc_issuer: c.oidc_issuer,
-            }),
+            })
+            .into_router(),
         ),
         Config::Worker(c) => (c.common.listen, worker::app(WorkerState { clock })),
     };

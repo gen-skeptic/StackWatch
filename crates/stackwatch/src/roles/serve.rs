@@ -1,55 +1,40 @@
 //! The `serve` role: the public product.
-
-use axum::Router;
-use axum::extract::State;
-use axum::routing::get;
-use time::format_description::well_known::Rfc3339;
+//!
+//! No product routes exist yet; they arrive with the UI stories. Until then
+//! every path returns the canonical 404 through the shared middleware stack.
 
 use super::PublicState;
+use crate::web::stack::{HardenedRouter, Routes, harden};
 
-pub fn app(state: PublicState) -> Router {
-    Router::new()
-        .route("/_skeleton", get(skeleton))
-        .with_state(state)
-}
-
-/// Skeleton route: proves the injected clock and base URL reach handlers.
-pub(super) fn skeleton_text(role: &str, state: &PublicState) -> String {
-    let now = state
-        .clock
-        .now()
-        .format(&Rfc3339)
-        .unwrap_or_else(|_| "unknown".to_owned());
-    format!(
-        "role={role}\nnow={now}\nbase={}\nissuer={}\n",
-        state.public_base_url, state.oidc_issuer
-    )
-}
-
-async fn skeleton(State(state): State<PublicState>) -> String {
-    skeleton_text("serve", &state)
+/// Builds the public role's completed middleware stack.
+///
+/// ```compile_fail,E0599
+/// use axum::routing::get;
+/// use stackwatch::roles::{PublicState, serve};
+///
+/// fn build(state: PublicState) {
+///     serve::app(state).route("/forgotten", get(|| async { "hello" }));
+/// }
+/// ```
+pub fn app(state: PublicState) -> HardenedRouter {
+    harden(Routes::new(), state.csp())
 }
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use axum::http::Method;
 
     use super::*;
-    use crate::roles::testing::{get, public_state};
+    use crate::roles::testing::public_state;
+    use crate::web::testing::{Actor, Case, USER_A, assert_identical, run_matrix, send};
 
     #[tokio::test]
-    async fn skeleton_route_reports_role_clock_and_base_urls() {
-        let (status, body) = get(app(public_state()), "/_skeleton").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body,
-            "role=serve\nnow=1970-01-01T00:00:00Z\nbase=https://app.example.test\nissuer=https://login.example.test/application/o/stackwatch/\n"
-        );
-    }
-
-    #[tokio::test]
-    async fn unknown_paths_are_404() {
-        let (status, _) = get(app(public_state()), "/nope").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
+    async fn serves_the_security_headers_and_a_404_for_unknown_paths() {
+        let router = app(public_state());
+        run_matrix(&router, &[Case::get("/nope", [404, 404, 404, 404])]).await;
+        let reply = send(&router, Actor::Anonymous, Method::GET, "/nope").await;
+        assert!(reply.headers.contains_key("content-security-policy"));
+        let again = send(&router, Actor::User(USER_A), Method::GET, "/other").await;
+        assert_identical(&reply, &again, "404s");
     }
 }

@@ -4,6 +4,8 @@
 //! Logging and tracing arrive in SW-014; until then startup problems go to
 //! standard error, and never include a secret value.
 
+use std::future::Future;
+use std::io;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -51,8 +53,15 @@ async fn main() -> ExitCode {
         }
     };
 
+    let shutdown = match shutdown_signal() {
+        Ok(shutdown) => shutdown,
+        Err(err) => {
+            eprintln!("stackwatch {}: {err}", role.name());
+            return ExitCode::FAILURE;
+        }
+    };
     let on_ready = |addr| eprintln!("stackwatch {}: listening on {addr}", role.name());
-    match roles::run(config, Arc::new(SystemClock), on_ready, shutdown_signal()).await {
+    match roles::run(config, Arc::new(SystemClock), on_ready, shutdown).await {
         Ok(()) => {
             eprintln!("stackwatch {}: stopped", role.name());
             ExitCode::SUCCESS
@@ -64,22 +73,18 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Completes on Ctrl+C or SIGTERM (what Kubernetes sends).
-async fn shutdown_signal() {
+/// Registers both handlers before startup can announce the listening address.
+fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
     use tokio::signal::unix::{SignalKind, signal};
 
-    let ctrl_c = tokio::signal::ctrl_c();
-    match signal(SignalKind::terminate()) {
-        Ok(mut term) => {
-            tokio::select! {
-                _ = ctrl_c => {}
-                _ = term.recv() => {}
-            }
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
         }
-        Err(_) => {
-            let _ = ctrl_c.await;
-        }
-    }
+    })
 }
 
 #[cfg(test)]
