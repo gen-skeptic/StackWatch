@@ -26,7 +26,6 @@ jobs:
       actions: read
       packages: write
       attestations: write
-      artifact-metadata: write
       id-token: write
     env:
       IMAGE: ghcr.io/gen-skeptic/stackwatch
@@ -42,6 +41,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN/attempts/$CI_ATTEMPT/jobs?per_page=100" \
             | jq -e '[.jobs[] | select(.name == "ci-gate")] | length == 1 and .[0].conclusion == "success"' >/dev/null
       - name: Download only the verified CI image and evidence
+        id: ci_artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
@@ -50,6 +50,9 @@ jobs:
           name: stackwatch-image-${{ github.sha }}-${{ github.event.workflow_run.run_attempt }}
           path: ${{ runner.temp }}/stackwatch-image
           digest-mismatch: error
+      - name: Explain how to recover a missing CI archive
+        if: ${{ failure() && steps.ci_artifact.outcome == 'failure' }}
+        run: echo '::error::Re-run all jobs in the source CI run to produce a fresh, matching image archive.'
       - name: Publish the scanned image and capture its immutable digest
         id: image
         env:
@@ -82,6 +85,7 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
+          create-storage-record: false
       - name: Attest the CycloneDX image SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

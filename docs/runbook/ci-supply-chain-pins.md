@@ -35,6 +35,8 @@ The `image` job is part of `ci-gate`. It checks the running image as non-root wi
 
 The allow-listed `release.yml` consumes only a completed successful CI run from a push to this repository's `main`, with an explicit success for the required gate in that run attempt. It matches the CI head to the release workflow's GitHub SHA, so a stale completion cannot be signed as a newer revision. The job loads the exact scanned archive, pushes it to GHCR and checks the registry manifest by digest. It signs and verifies both build provenance and the exact CycloneDX image SBOM against that digest. The `stackwatch-release-` artifact contains `image-ref`, the signed image SBOM and its verification result, the separate Cargo lockfile SBOM, scan results and verified provenance. Use the digest in `image-ref` for promotion. Package visibility remains the owner's E11 step. Promotion and cluster verification are SW-023 and SW-018.
 
+The release job uses the archive from the exact CI run attempt. A failed-jobs-only rerun can reuse an earlier image job, leaving that attempt without its own archive. If the archive is unavailable, use **Re-run all jobs** on the source CI run to produce a fresh matching archive and trigger release again.
+
 For a local image check, run `docker build --platform linux/amd64 --provenance=false -t stackwatch:local .` and `docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges stackwatch:local --version`.
 
 ## >_ Changing a pin
