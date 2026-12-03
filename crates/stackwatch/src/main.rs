@@ -1,4 +1,4 @@
-//! `stackwatch serve | worker | agents`: one binary, three roles.
+//! `stackwatch serve | worker | agents | migrate`: one binary.
 //!
 //! Configuration comes from the environment (see `stackwatch::config`).
 //! Logging and tracing arrive in SW-014; until then startup problems go to
@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use stackwatch::clock::SystemClock;
-use stackwatch::config::Config;
-use stackwatch::{Role, roles};
+use stackwatch::config::{Config, DatabaseUrl};
+use stackwatch::{Role, database, roles};
 
 #[derive(Debug, Parser)]
 #[command(name = "stackwatch", version, about = "Stack Watch")]
@@ -21,7 +21,7 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, PartialEq, Eq, Subcommand)]
 enum Command {
     /// Run the public product.
     Serve,
@@ -29,21 +29,18 @@ enum Command {
     Worker,
     /// Run the admin Agents page.
     Agents,
-}
-
-impl From<Command> for Role {
-    fn from(command: Command) -> Self {
-        match command {
-            Command::Serve => Role::Serve,
-            Command::Worker => Role::Worker,
-            Command::Agents => Role::Agents,
-        }
-    }
+    /// Apply embedded database migrations and exit.
+    Migrate,
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let role = Role::from(Cli::parse().command);
+    let role = match Cli::parse().command {
+        Command::Serve => Role::Serve,
+        Command::Worker => Role::Worker,
+        Command::Agents => Role::Agents,
+        Command::Migrate => return migrate().await,
+    };
 
     let config = match Config::load(role, |name| std::env::var(name).ok()) {
         Ok(config) => config,
@@ -68,6 +65,26 @@ async fn main() -> ExitCode {
         }
         Err(err) => {
             eprintln!("stackwatch {}: {err}", role.name());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn migrate() -> ExitCode {
+    let config = match DatabaseUrl::load(|name| std::env::var(name).ok()) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("stackwatch migrate: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    match database::migrate(config).await {
+        Ok(()) => {
+            eprintln!("stackwatch migrate: complete");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("stackwatch migrate: {message}");
             ExitCode::FAILURE
         }
     }
@@ -100,13 +117,14 @@ mod tests {
 
     #[test]
     fn each_role_is_a_subcommand() {
-        for (arg, role) in [
-            ("serve", Role::Serve),
-            ("worker", Role::Worker),
-            ("agents", Role::Agents),
+        for (arg, expected) in [
+            ("serve", Command::Serve),
+            ("worker", Command::Worker),
+            ("agents", Command::Agents),
+            ("migrate", Command::Migrate),
         ] {
             let cli = Cli::try_parse_from(["stackwatch", arg]).unwrap();
-            assert_eq!(Role::from(cli.command), role);
+            assert_eq!(cli.command, expected);
         }
         assert!(Cli::try_parse_from(["stackwatch"]).is_err());
         assert!(Cli::try_parse_from(["stackwatch", "other"]).is_err());

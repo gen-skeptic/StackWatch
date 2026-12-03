@@ -19,6 +19,7 @@
 | actionlint | v1.7.12 | 2026-03-30 |
 | hadolint | v2.15.1 | 2026-07-31 |
 | cargo-deny | 0.22.2 | before the cooldown rule |
+| PostgreSQL service image | 18.7-bookworm | [2026-11-24](https://hub.docker.com/v2/repositories/library/postgres/tags/18.7-bookworm/) |
 
 ## >_ Changing a pin
 

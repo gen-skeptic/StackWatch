@@ -3,7 +3,7 @@
 //!
 //! Loading takes a lookup function instead of reading the process
 //! environment, so tests need no `set_var` (which is `unsafe`, and we forbid
-//! unsafe code). Secrets are wrapped in [`Secret`], and no error message
+//! unsafe code). Database credentials are wrapped in [`DatabaseUrl`], and no error message
 //! repeats a value, so neither a log line nor a startup failure can leak one.
 //! Every problem is reported at once, not one per restart.
 //!
@@ -15,14 +15,18 @@
 //! | `STACKWATCH_PUBLIC_BASE_URL` | required | - | required | the role's own public origin |
 //! | `STACKWATCH_OIDC_ISSUER` | required | - | required | issuer, kept exactly as given (path and trailing slash allowed); https, or http on loopback only |
 //! | `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | defaults: serve `0.0.0.0:8080`, worker `0.0.0.0:9090`, agents `0.0.0.0:8081`; the worker's only listener is internal |
-//! | `STACKWATCH_INTERNAL_LISTEN_ADDR` | optional | - | optional | health and metrics only; defaults: serve `0.0.0.0:9091`, agents `0.0.0.0:9092`; must differ from the public address |
+//! | `STACKWATCH_INTERNAL_LISTEN_ADDR` | optional | - | optional | health, readiness and metrics; defaults: serve `0.0.0.0:9091`, agents `0.0.0.0:9092`; must differ from the public address |
 //! | `STACKWATCH_TRUSTED_PROXIES` | optional | - | optional | comma-separated addresses or ranges whose `X-Forwarded-For` is believed; empty (the default) trusts none |
+//!
+//! The one-shot `migrate` command reads only `STACKWATCH_DATABASE_URL`.
 
 use std::fmt;
 use std::net::SocketAddr;
 
 use axum::http::Uri;
 use axum::http::uri::Authority;
+use sqlx::ConnectOptions;
+use sqlx::postgres::PgConnectOptions;
 
 use crate::Role;
 use crate::web::client_ip::TrustedProxies;
@@ -34,28 +38,38 @@ pub const LISTEN_ADDR: &str = "STACKWATCH_LISTEN_ADDR";
 pub const INTERNAL_LISTEN_ADDR: &str = "STACKWATCH_INTERNAL_LISTEN_ADDR";
 pub const TRUSTED_PROXIES: &str = "STACKWATCH_TRUSTED_PROXIES";
 
-/// A value that must never be printed. `Debug` and `Display` redact it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Secret(String);
+/// Validated PostgreSQL connection settings. Formatting always redacts them.
+#[derive(Clone)]
+pub struct DatabaseUrl(PgConnectOptions);
 
-impl Secret {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+impl DatabaseUrl {
+    pub fn parse(raw: &str) -> Result<Self, &'static str> {
+        if !raw.starts_with("postgres://") && !raw.starts_with("postgresql://") {
+            return Err("must start with postgres:// or postgresql://");
+        }
+        raw.parse::<PgConnectOptions>()
+            .map(|options| Self(options.disable_statement_logging()))
+            .map_err(|_| "must be a valid PostgreSQL connection URL")
     }
 
-    /// The only way to read the value. Call it where the secret is used.
-    pub fn expose(&self) -> &str {
-        &self.0
+    pub fn load(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let mut problems = Vec::new();
+        let value = lookup(DATABASE_URL).filter(|raw| !raw.trim().is_empty());
+        required(&mut problems, DATABASE_URL, value, Self::parse).ok_or(ConfigError(problems))
+    }
+
+    pub(crate) fn into_options(self) -> PgConnectOptions {
+        self.0
     }
 }
 
-impl fmt::Debug for Secret {
+impl fmt::Debug for DatabaseUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Secret(<redacted>)")
+        f.write_str("DatabaseUrl(<redacted>)")
     }
 }
 
-impl fmt::Display for Secret {
+impl fmt::Display for DatabaseUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
     }
@@ -207,14 +221,14 @@ impl std::error::Error for ConfigError {}
 #[derive(Debug, Clone)]
 pub struct Common {
     pub listen: SocketAddr,
-    pub database_url: Secret,
+    pub database_url: DatabaseUrl,
 }
 
 /// Settings for the roles that face a browser: `serve` and `agents`.
 #[derive(Debug, Clone)]
 pub struct PublicConfig {
     pub common: Common,
-    /// Where `/healthz` and `/metrics` listen. Never published.
+    /// Where `/healthz`, `/readyz` and `/metrics` listen. Never published.
     pub internal_listen: SocketAddr,
     pub trusted_proxies: TrustedProxies,
     pub public_base_url: BaseUrl,
@@ -253,20 +267,12 @@ impl Config {
             },
         };
 
-        let database_url = match get(DATABASE_URL) {
-            None => {
-                problems.push(problem(DATABASE_URL, "is required"));
-                None
-            }
-            Some(raw) if is_postgres_url(&raw) => Some(Secret::new(raw)),
-            Some(_) => {
-                problems.push(problem(
-                    DATABASE_URL,
-                    "must start with postgres:// or postgresql://",
-                ));
-                None
-            }
-        };
+        let database_url = required(
+            &mut problems,
+            DATABASE_URL,
+            get(DATABASE_URL),
+            DatabaseUrl::parse,
+        );
 
         let urls = if role.is_public() {
             Some((
@@ -387,10 +393,6 @@ fn problem(var: &'static str, reason: &str) -> Problem {
         var,
         reason: reason.to_owned(),
     }
-}
-
-fn is_postgres_url(raw: &str) -> bool {
-    raw.starts_with("postgres://") || raw.starts_with("postgresql://")
 }
 
 #[cfg(test)]

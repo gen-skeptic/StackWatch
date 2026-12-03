@@ -1,7 +1,8 @@
-//! Runs the real binary with a dummy configuration. No database is contacted:
-//! the database URL is validated but not connected until SW-013.
+//! Runs the real binary with a dummy configuration. Serving roles connect
+//! only when probed, and migration connection errors are tested on loopback.
 
 use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
 use std::process::{Command, Stdio};
 
 fn stackwatch(role: &str) -> Command {
@@ -33,6 +34,44 @@ fn missing_required_variable_exits_2_and_names_it() {
         !stderr.contains("unused.invalid"),
         "no values in output: {stderr}"
     );
+}
+
+#[test]
+fn migrate_rejects_bad_database_config_without_showing_the_value() {
+    let output = stackwatch("migrate")
+        .env(
+            "STACKWATCH_DATABASE_URL",
+            "postgres://user:private-test-value@127.0.0.1:bad/test",
+        )
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        output.stderr,
+        b"stackwatch migrate: invalid configuration:\n  STACKWATCH_DATABASE_URL: must be a valid PostgreSQL connection URL\n"
+    );
+}
+
+#[test]
+fn migrate_connection_failure_is_redacted() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let acceptor = std::thread::spawn(move || {
+        drop(listener.accept().unwrap());
+    });
+    let output = stackwatch("migrate")
+        .env(
+            "STACKWATCH_DATABASE_URL",
+            format!("postgres://user:private-test-value@{addr}/test?sslmode=disable"),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        output.stderr,
+        b"stackwatch migrate: database connection failed\n"
+    );
+    acceptor.join().unwrap();
 }
 
 #[test]

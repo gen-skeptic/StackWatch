@@ -4,8 +4,8 @@
 //!
 //! `serve` and `agents` are wrapped by the shared stack in `web` (security
 //! headers, authorization, 404 rule, error pages) and each has a second,
-//! internal listener for `/healthz` and `/metrics`. The worker has only the
-//! internal listener. Dependency readiness arrives in SW-013.
+//! internal listener for `/healthz`, `/readyz` and `/metrics`. The worker
+//! has only the internal listener.
 
 pub mod agents;
 pub mod serve;
@@ -18,11 +18,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
 
 use crate::clock::SharedClock;
 use crate::config::{BaseUrl, Config, Issuer};
+use crate::database::serving_pool;
 use crate::web::client_ip::TrustedProxies;
 use crate::web::internal::{self, InternalState, Metrics};
 use crate::web::stack::Edge;
@@ -104,6 +106,7 @@ impl PublicState {
 pub struct WorkerState {
     pub clock: SharedClock,
     pub metrics: Arc<Metrics>,
+    pub database: PgPool,
 }
 
 /// Serves `router` on `listener` until `shutdown` completes, then lets
@@ -155,8 +158,8 @@ async fn stopped(mut rx: watch::Receiver<bool>) {
 /// Starts the role described by `config` and runs it until `shutdown`.
 ///
 /// `serve` and `agents` run two listeners, the public one and the internal one
-/// (`/healthz`, `/metrics`); the worker runs only the internal one. Both are
-/// bound before either serves. Once all binds succeed, `on_ready` receives
+/// (`/healthz`, `/readyz`, `/metrics`); the worker runs only the internal one.
+/// Both are bound before either serves. Once all binds succeed, `on_ready` receives
 /// the actual public address for `serve` or `agents`, or the worker address
 /// for `worker`. If one server fails, the other is dropped and the error
 /// is returned.
@@ -182,6 +185,7 @@ pub async fn run(
                 internal::app(InternalState {
                     role: Role::Serve,
                     metrics,
+                    database: serving_pool(c.common.database_url),
                 }),
             )
         }
@@ -199,13 +203,18 @@ pub async fn run(
                 internal::app(InternalState {
                     role: Role::Agents,
                     metrics,
+                    database: serving_pool(c.common.database_url),
                 }),
             )
         }
         Config::Worker(c) => (
             None,
             c.common.listen,
-            worker::app(WorkerState { clock, metrics }),
+            worker::app(WorkerState {
+                clock,
+                metrics,
+                database: serving_pool(c.common.database_url),
+            }),
         ),
     };
 
@@ -258,6 +267,10 @@ pub(crate) mod testing {
         Arc::new(FixedClock(OffsetDateTime::UNIX_EPOCH))
     }
 
+    pub fn database_url() -> crate::config::DatabaseUrl {
+        crate::config::DatabaseUrl::parse("postgres://127.0.0.1:1/unused").unwrap()
+    }
+
     pub fn public_state() -> PublicState {
         PublicState {
             clock: fixed_clock(),
@@ -290,12 +303,12 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
-    use crate::config::{Common, PublicConfig, Secret, WorkerConfig};
+    use crate::config::{Common, PublicConfig, WorkerConfig};
 
     fn common() -> Common {
         Common {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-            database_url: Secret::new("postgres://unused.invalid/db"),
+            database_url: testing::database_url(),
         }
     }
 
@@ -471,6 +484,7 @@ mod tests {
 
         let cases = [
             Case::hidden(Method::GET, "/healthz"),
+            Case::hidden(Method::GET, "/readyz"),
             Case::hidden(Method::GET, "/metrics"),
         ];
         run_matrix(&serve::app(testing::public_state()), &cases).await;

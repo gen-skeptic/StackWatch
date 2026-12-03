@@ -1,7 +1,6 @@
-//! The internal router: `/healthz` and `/metrics`, served on a listener that
-//! is never published through Pangolin (docs/architecture.md: metrics ports
-//! are reachable from the monitoring namespace only). `/readyz` joins it in
-//! SW-013.
+//! The internal router: `/healthz`, `/readyz` and `/metrics`, served on a listener
+//! that is never published through Pangolin. Only the monitoring namespace can
+//! reach these ports (docs/architecture.md).
 //!
 //! `/healthz` is liveness: it says the process is up and answering, and
 //! checks nothing else, so a database outage does not restart every pod.
@@ -20,8 +19,10 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use sqlx::PgPool;
 
 use crate::Role;
+use crate::database::schema_ready;
 
 /// Request counters by status class, shared by a role's public router (which
 /// counts) and its internal router (which renders).
@@ -81,17 +82,19 @@ pub async fn count_responses(
 pub struct InternalState {
     pub role: Role,
     pub metrics: Arc<Metrics>,
+    pub database: PgPool,
 }
 
 pub fn app(state: InternalState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))
         .with_state(state)
 }
 
-fn plain(content_type: &'static str, body: String) -> Response {
-    let mut response = (StatusCode::OK, body).into_response();
+fn plain(status: StatusCode, content_type: &'static str, body: impl IntoResponse) -> Response {
+    let mut response = (status, body).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -103,11 +106,21 @@ fn plain(content_type: &'static str, body: String) -> Response {
 }
 
 async fn healthz() -> Response {
-    plain("text/plain; charset=utf-8", "ok\n".to_owned())
+    plain(StatusCode::OK, "text/plain; charset=utf-8", "ok\n")
+}
+
+async fn readyz(State(state): State<InternalState>) -> Response {
+    let (status, body) = if schema_ready(&state.database).await {
+        (StatusCode::OK, "ok\n")
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "not ready\n")
+    };
+    plain(status, "text/plain; charset=utf-8", body)
 }
 
 async fn metrics(State(state): State<InternalState>) -> Response {
     plain(
+        StatusCode::OK,
         "text/plain; version=0.0.4; charset=utf-8",
         state.metrics.render(state.role),
     )
@@ -116,12 +129,14 @@ async fn metrics(State(state): State<InternalState>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::roles::testing::get;
+    use crate::database::serving_pool;
+    use crate::roles::testing::{database_url, get};
 
     fn state(role: Role) -> InternalState {
         InternalState {
             role,
             metrics: Arc::default(),
+            database: serving_pool(database_url()),
         }
     }
 
