@@ -11,5 +11,6 @@
 pub mod clock;
 pub mod config;
 pub mod roles;
+pub mod web;
 
 pub use roles::Role;

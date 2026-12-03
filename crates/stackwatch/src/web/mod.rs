@@ -1,0 +1,17 @@
+//! Shared HTTP plumbing for the roles that face a browser (`serve` and
+//! `agents`): security headers, the one authorization layer, the 404 rule and
+//! the error pages. [`stack::harden`] wraps a role's router in all of it, so
+//! both roles get the same stack.
+//!
+//! Request path, outermost first (see `docs/architecture.md`): security
+//! headers, error pages, panic catching, request timeout, identity, then the
+//! role's routes with their [`authz::Access`] requirement. Request IDs and
+//! tracing arrive in SW-014; CSRF, body limits and rate limiting follow.
+
+pub mod authz;
+pub mod errors;
+pub mod headers;
+pub mod stack;
+
+#[cfg(test)]
+pub(crate) mod testing;

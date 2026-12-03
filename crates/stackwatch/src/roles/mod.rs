@@ -2,11 +2,10 @@
 //! `main` and the router tests. [`run`] binds the listener and serves that
 //! router until a shutdown future completes.
 //!
-//! Real behaviour arrives with later stories: middleware (SW-011), health and
-//! metrics (SW-012), readiness and migrations (SW-013), the UI (SW-021), the
-//! scheduler and the agents page. Until then each role serves one skeleton
-//! route, `GET /_skeleton`, which reports the role, the injected clock and the
-//! configured base URL. Remove it when the first real route of the role lands.
+//! `serve` and `agents` are wrapped by the shared stack in `web` (security
+//! headers, authorization, 404 rule, error pages). Real routes arrive with
+//! later stories: health and metrics (SW-012), readiness and migrations
+//! (SW-013), the UI (SW-021), the scheduler and the agents page.
 
 pub mod agents;
 pub mod serve;
@@ -60,6 +59,13 @@ pub struct PublicState {
     pub clock: SharedClock,
     pub public_base_url: BaseUrl,
     pub oidc_issuer: Issuer,
+}
+
+impl PublicState {
+    /// The Content-Security-Policy for this role's pages.
+    pub fn csp(&self) -> axum::http::HeaderValue {
+        crate::web::headers::content_security_policy(self.oidc_issuer.as_str())
+    }
 }
 
 /// State for the `worker` role.
