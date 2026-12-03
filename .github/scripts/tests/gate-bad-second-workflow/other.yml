@@ -1,0 +1,6 @@
+name: other
+jobs:
+  z:
+    runs-on: x
+    steps:
+      - run: true

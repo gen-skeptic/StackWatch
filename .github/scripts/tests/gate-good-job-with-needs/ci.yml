@@ -1,0 +1,17 @@
+name: t
+jobs:
+  test:
+    runs-on: x
+    steps:
+      - run: true
+  new-job:
+    runs-on: x
+    needs: [test]
+    steps:
+      - run: true
+  ci-gate:
+    if: always()
+    needs: [test, new-job]
+    runs-on: x
+    steps:
+      - run: true
