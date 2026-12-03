@@ -650,7 +650,7 @@ D-numbers are this document's numbering of the [index](README.md#_-decisions-for
 | D1 | Microsoft Entra tenant | `common`; throwaway tenants hit the low quotas for unverified accounts | Agree | Launch |
 | D2 | Upstream email | Discard on all three sources; the app does not request the `email` scope and verifies its own | Agree | Not blocking |
 | D3 | Admin route | Separate route plus a deny-list, tested against normalisation variants | Agree | Staging |
-| D4 | Admin MFA for the Agents page | (a) once the lab proves it. Approve is not built in v1, so this is needed only for Approve | Agree | Approve (after v1) |
+| D4 | Admin MFA for the Agents page | Admin MFA gates the v1 Agents admin session (the `stackwatch-admins` group and the WebAuthn MFA entry in `amr`), and Approve later. It is verified at deployment: Erich decided on 2026-12-03 to run the phase 0 checks against the actual deployment, not a lab. If MFA is not assured there, Erich decides a fallback: (a) passwordless WebAuthn for the admin account; (b) Pangolin sign-in with enforced MFA plus a written risk acceptance; or (c) the Agents page out of v1 | Agree | Deployment verification |
 | D5 | CAPTCHA at launch | None at launch; quotas and a monthly new-account count first; add one if abuse shows, preferring a self-hostable script | Note had none; ours | Not blocking |
 | D6 | Mail for the identity instance | None until needed; nothing goes to the public from it, and its egress has no mail port | Note had none; ours | Not blocking |
 | D7 | Patch commitment for the identity instance | Accept 72 hours; DevOps prepares the GitOps pull request the same day; a standing approval for Authentik security patches after a staging check | Agree, plus standing approval | Launch |
