@@ -1,5 +1,5 @@
-//! The three roles. Each role module has `app(state) -> Router`, shared by
-//! `main` and the router tests. [`run`] binds the listener and serves that
+//! The three roles. Each role module has an `app(state)` function shared by
+//! [`run`] and the router tests. `run` binds the listener and serves that
 //! router until a shutdown future completes.
 //!
 //! `serve` and `agents` are wrapped by the shared stack in `web` (security
@@ -102,7 +102,8 @@ pub async fn run(
                 clock,
                 public_base_url: c.public_base_url,
                 oidc_issuer: c.oidc_issuer,
-            }),
+            })
+            .into_router(),
         ),
         Config::Agents(c) => (
             c.common.listen,
@@ -110,7 +111,8 @@ pub async fn run(
                 clock,
                 public_base_url: c.public_base_url,
                 oidc_issuer: c.oidc_issuer,
-            }),
+            })
+            .into_router(),
         ),
         Config::Worker(c) => (c.common.listen, worker::app(WorkerState { clock })),
     };

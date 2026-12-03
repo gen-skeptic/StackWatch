@@ -4,17 +4,25 @@
 //! canonical 404 (docs/architecture.md, decision 4). The page itself arrives
 //! with the agents stories.
 
-use axum::Router;
-
 use super::PublicState;
-use crate::web::stack::{Routes, harden};
+use crate::web::stack::{HardenedRouter, Routes, harden};
 
-pub fn app(state: PublicState) -> Router {
+/// Builds the Agents role's completed middleware stack.
+///
+/// ```compile_fail,E0599
+/// use axum::routing::get;
+/// use stackwatch::roles::{PublicState, agents};
+///
+/// fn build(state: PublicState) {
+///     agents::app(state).route("/forgotten", get(|| async { "hello" }));
+/// }
+/// ```
+pub fn app(state: PublicState) -> HardenedRouter {
     wrap(Routes::new(), &state)
 }
 
-fn wrap(routes: Routes, state: &PublicState) -> Router {
-    harden(routes, state.csp()).into_router()
+fn wrap(routes: Routes, state: &PublicState) -> HardenedRouter {
+    harden(routes, state.csp())
 }
 
 #[cfg(test)]

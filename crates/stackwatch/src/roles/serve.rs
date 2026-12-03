@@ -3,13 +3,21 @@
 //! No product routes exist yet; they arrive with the UI stories. Until then
 //! every path returns the canonical 404 through the shared middleware stack.
 
-use axum::Router;
-
 use super::PublicState;
-use crate::web::stack::{Routes, harden};
+use crate::web::stack::{HardenedRouter, Routes, harden};
 
-pub fn app(state: PublicState) -> Router {
-    harden(Routes::new(), state.csp()).into_router()
+/// Builds the public role's completed middleware stack.
+///
+/// ```compile_fail,E0599
+/// use axum::routing::get;
+/// use stackwatch::roles::{PublicState, serve};
+///
+/// fn build(state: PublicState) {
+///     serve::app(state).route("/forgotten", get(|| async { "hello" }));
+/// }
+/// ```
+pub fn app(state: PublicState) -> HardenedRouter {
+    harden(Routes::new(), state.csp())
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::Response;
-use axum::routing::MethodRouter;
+use axum::routing::{MethodRouter, RouterIntoService};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::timeout::TimeoutLayer;
 
@@ -48,9 +48,15 @@ impl<S: Clone + Send + Sync + 'static> Default for Routes<S> {
 }
 
 /// The completed stack. Route registration takes place on [`Routes`].
+#[derive(Clone)]
 pub struct HardenedRouter(Router);
 
 impl HardenedRouter {
+    /// Use the completed stack as a Tower service for requests or middleware.
+    pub fn into_service(self) -> RouterIntoService<Body> {
+        self.0.into_service()
+    }
+
     /// Converts the completed stack for the role's serving boundary.
     pub(crate) fn into_router(self) -> Router {
         self.0
@@ -154,7 +160,7 @@ mod tests {
 
     /// Stand-in routes that exercise each authorization outcome. Later stories
     /// build their own router and reuse the matrix harness the same way.
-    fn fake_app() -> Router {
+    fn fake_app() -> HardenedRouter {
         let routes = Routes::new()
             .route(Access::Public, "/public", get(|| async { "hello" }))
             .route(Access::Public, "/boom", get(boom))
@@ -204,7 +210,7 @@ mod tests {
                 }),
             );
         let csp = headers::content_security_policy("https://login.example.test");
-        harden(routes, csp).into_router()
+        harden(routes, csp)
     }
 
     // Order of expectations: anonymous, user A, user B, admin.

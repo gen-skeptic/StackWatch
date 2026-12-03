@@ -12,13 +12,13 @@
 //! session loader will put the real one. Every 404 is compared with an
 //! unknown path using the same request method, body, headers and actor.
 
-use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use tower::ServiceExt;
 
 use super::authz::{Principal, UserId};
+use super::stack::HardenedRouter;
 
 pub const USER_A: UserId = UserId(1);
 pub const USER_B: UserId = UserId(2);
@@ -112,7 +112,7 @@ impl Case {
 }
 
 /// Sends one request as `actor` through a clone of `router`.
-pub async fn send(router: &Router, actor: Actor, method: Method, path: &str) -> Reply {
+pub async fn send(router: &HardenedRouter, actor: Actor, method: Method, path: &str) -> Reply {
     let request = Request::builder()
         .method(method)
         .uri(path)
@@ -121,11 +121,16 @@ pub async fn send(router: &Router, actor: Actor, method: Method, path: &str) -> 
     send_request(router, actor, request).await
 }
 
-pub async fn send_request(router: &Router, actor: Actor, mut request: Request) -> Reply {
+pub async fn send_request(router: &HardenedRouter, actor: Actor, mut request: Request) -> Reply {
     if let Some(principal) = actor.principal() {
         request.extensions_mut().insert(principal);
     }
-    let response = router.clone().oneshot(request).await.unwrap();
+    let response = router
+        .clone()
+        .into_service()
+        .oneshot(request)
+        .await
+        .unwrap();
     let (parts, body) = response.into_parts();
     let body = to_bytes(body, 256 * 1024).await.unwrap().to_vec();
     Reply {
@@ -136,7 +141,7 @@ pub async fn send_request(router: &Router, actor: Actor, mut request: Request) -
 }
 
 /// Runs every case for every actor and fails once, listing all mismatches.
-pub async fn run_matrix(router: &Router, cases: &[Case]) {
+pub async fn run_matrix(router: &HardenedRouter, cases: &[Case]) {
     let mut failures = Vec::new();
     for case in cases {
         for &(actor, want) in &case.expect {
