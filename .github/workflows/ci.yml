@@ -139,7 +139,7 @@ jobs:
           echo "${HADOLINT_SHA256}  hadolint" | sha256sum --check -
           # Built from master upstream, so no --source-ref.
           gh attestation verify hadolint --repo hadolint/hadolint \
-            --signer-workflow rhysd/actionlint/.github/workflows/release.yaml \
+            --signer-workflow hadolint/hadolint/.github/workflows/release.yml \
             --deny-self-hosted-runners --format json \
             | jq -er '.[0].verificationResult.signature.certificate | "attested by \(.sourceRepositoryURI) \(.sourceRepositoryRef) via \(.githubWorkflowRef)"'
           chmod +x hadolint
@@ -204,17 +204,11 @@ jobs:
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
-  proof-job:
-    needs: [test]
-    runs-on: ubuntu-24.04
-    permissions: {}
-    steps:
-      - run: echo legitimate new job that needs test
   # One required check (D38). Every job above must be listed in `needs`.
   # A skipped or cancelled job counts as a failure.
   ci-gate:
     if: always()
-    needs: [fmt, clippy, test, deny, lint, pin-check, zizmor, codeql, proof-job]
+    needs: [fmt, clippy, test, deny, lint, pin-check, zizmor, codeql]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
