@@ -54,7 +54,7 @@ fn main() -> ExitCode {
         Command::Migrate => None,
     };
     let name = role.map_or("migrate", Role::name);
-    logging::init(name);
+    let _logs = logging::init(name);
     info!(target: TARGET, event = "starting", role = name);
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()

@@ -3,9 +3,11 @@
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -141,22 +143,28 @@ fn invalid_cli_arguments_are_redacted_and_help_is_printed() {
 
 struct RoleProcess {
     child: Child,
-    logs: Receiver<String>,
+    logs: Option<Receiver<String>>,
 }
 
 impl RoleProcess {
-    fn start(mut command: Command, role: &str) -> Self {
+    fn spawn(mut command: Command) -> Self {
         let mut child = command.spawn().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let (send, logs) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                if send.send(line.unwrap()).is_err() {
-                    break;
+        let logs = child.stdout.take().map(|stdout| {
+            let (send, logs) = mpsc::channel();
+            std::thread::spawn(move || {
+                for line in BufReader::new(stdout).lines() {
+                    if send.send(line.unwrap()).is_err() {
+                        break;
+                    }
                 }
-            }
+            });
+            logs
         });
-        let process = Self { child, logs };
+        Self { child, logs }
+    }
+
+    fn start(command: Command, role: &str) -> Self {
+        let process = Self::spawn(command);
         assert_event(&process.next_log(), "starting", role, "INFO");
         // This event follows signal registration and binding all listeners.
         assert_event(&process.next_log(), "listening", role, "INFO");
@@ -164,20 +172,45 @@ impl RoleProcess {
     }
 
     fn next_log(&self) -> Value {
-        let line = self.logs.recv_timeout(WAIT).expect("next stdout event");
+        let line = self
+            .logs
+            .as_ref()
+            .unwrap()
+            .recv_timeout(WAIT)
+            .expect("next stdout event");
         assert!(!line.contains("127.0.0.1"), "{line}");
         serde_json::from_str(&line).unwrap()
     }
 
-    fn stop(mut self, role: &str) {
+    fn signal_term(&self) {
         let status = Command::new("kill")
             .args(["-TERM", &self.child.id().to_string()])
             .status()
             .unwrap();
         assert!(status.success());
+    }
+
+    fn stop(mut self, role: &str) {
+        self.signal_term();
         assert_event(&self.next_log(), "stopping", role, "INFO");
         assert_event(&self.next_log(), "stopped", role, "INFO");
-        assert_eq!(self.child.wait().unwrap().code(), Some(0));
+        self.wait_for_exit();
+        assert!(
+            self.logs.as_ref().unwrap().recv_timeout(WAIT).is_err(),
+            "extra log after exit"
+        );
+    }
+
+    fn wait_for_exit(&mut self) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(exit) = self.child.try_wait().unwrap() {
+                assert_eq!(exit.code(), Some(0));
+                break;
+            }
+            assert!(Instant::now() < deadline, "role exits after SIGTERM");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let mut stderr = String::new();
         self.child
             .stderr
@@ -186,10 +219,6 @@ impl RoleProcess {
             .read_to_string(&mut stderr)
             .unwrap();
         assert!(stderr.is_empty(), "{stderr}");
-        assert!(
-            self.logs.recv_timeout(WAIT).is_err(),
-            "extra log after exit"
-        );
     }
 }
 
@@ -205,6 +234,49 @@ fn every_role_exits_cleanly_on_sigterm() {
     for role in ["serve", "worker", "agents"] {
         RoleProcess::start(stackwatch(role), role).stop(role);
     }
+}
+
+#[test]
+fn requests_and_sigterm_continue_with_stdout_stalled() {
+    let (_unread, mut stdout) = UnixStream::pair().unwrap();
+    stdout.set_nonblocking(true).unwrap();
+    // Fill the socket send buffer before the process starts. Keep the read end
+    // open and unread until the child exits, so the writer cannot make progress.
+    loop {
+        match stdout.write(&[b'x'; 8_192]) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+            Err(error) => panic!("filling stdout fixture: {error}"),
+        }
+    }
+    stdout.set_nonblocking(false).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let mut command = stackwatch("worker");
+    command
+        .env("STACKWATCH_LISTEN_ADDR", addr.to_string())
+        .stdout(Stdio::from(OwnedFd::from(stdout)));
+    let mut process = RoleProcess::spawn(command);
+
+    let deadline = Instant::now() + WAIT;
+    while TcpStream::connect_timeout(&addr, WAIT).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "listener starts with stdout stalled"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // More completions than the 1,024-event queue can hold.
+    for _ in 0..1_100 {
+        let response = request(
+            addr,
+            "GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        );
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+    process.signal_term();
+    process.wait_for_exit();
 }
 
 fn request(addr: SocketAddr, bytes: &str) -> String {
@@ -308,9 +380,10 @@ fn panic_hook_and_dependency_filter_redact_both_process_streams() {
     const CHILD_TEST: &str = "STACKWATCH_TEST_PANIC_CHILD";
     const MARKER: &str = "private-panic-and-dependency-payload";
     if std::env::var_os(CHILD_TEST).is_some() {
-        stackwatch::logging::init("serve");
+        let logs = stackwatch::logging::init("serve");
         tracing::error!(target: "dependency_fixture", payload = MARKER);
         let result = std::panic::catch_unwind(|| panic!("{MARKER}"));
+        drop(logs);
         std::process::exit(i32::from(result.is_ok()));
     }
 
