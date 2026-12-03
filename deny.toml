@@ -16,6 +16,7 @@ ignore = [
   # private keys, and Stack Watch only verifies signatures with public keys.
   # Review date: 2027-03-01 (task E19). Watch for an `openidconnect` release on
   # `rsa` 0.10, then remove this entry. Extending the date is Erich's decision.
+  { id = "RUSTSEC-2023-0071", reason = "D18: accepted until 2027-03-01; openidconnect verifies only, never signs or decrypts" },
 ]
 
 [licenses]
