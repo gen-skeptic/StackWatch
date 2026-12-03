@@ -17,7 +17,7 @@ const CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 
 // The suffix is the first 16 hex digits of the file's SHA-256. When changing
 // an asset, update its served name and references (including the CSS font URLs).
-pub(crate) const STYLESHEET_FILE: &str = "stackwatch-c515ed28e1ef8360.css";
+pub(crate) const STYLESHEET_FILE: &str = "stackwatch-e419e6d13cf00b51.css";
 
 macro_rules! asset {
     ($path:expr, $source:literal, $content_type:literal) => {
