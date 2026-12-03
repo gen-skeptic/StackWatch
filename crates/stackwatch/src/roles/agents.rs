@@ -21,33 +21,57 @@ use crate::web::stack::{HardenedRouter, Routes, harden};
 /// }
 /// ```
 pub fn app(state: PublicState) -> HardenedRouter {
-    let routes = Routes::new().route(Access::Public, assets::ROUTE, get(assets::serve_asset));
-    wrap(routes, &state)
+    wrap(Routes::new(), &state)
 }
 
 fn wrap(routes: Routes, state: &PublicState) -> HardenedRouter {
+    let routes = routes.route(Access::Public, assets::ROUTE, get(assets::serve_asset));
     harden(routes, state.csp())
 }
 
 #[cfg(test)]
 mod tests {
+    use axum::http::Method;
+
     use super::*;
+    use crate::roles::serve;
     use crate::roles::testing::public_state;
-    use crate::web::testing::{Case, run_matrix};
+    use crate::web::testing::{Actor, Case, USER_A, assert_identical, run_matrix, send};
 
     #[tokio::test]
-    async fn every_agents_route_is_hidden_from_non_admins() {
+    async fn admin_routes_are_hidden_from_non_admins() {
         // A stand-in route, added the way real ones will be.
         let router = wrap(
             Routes::new().route(Access::Admin, "/agents", get(|| async { "agents" })),
             &public_state(),
         );
         run_matrix(&router, &[Case::get("/agents", [404, 404, 404, 200])]).await;
+        let denied = send(&router, Actor::User(USER_A), Method::GET, "/agents").await;
+        let unknown = send(
+            &serve::app(public_state()),
+            Actor::Anonymous,
+            Method::GET,
+            "/unmatched",
+        )
+        .await;
+        assert_identical(
+            &denied,
+            &unknown,
+            "hidden Agents page and unknown public path",
+        );
     }
 
     #[tokio::test]
     async fn the_role_has_no_landing_page() {
         let router = app(public_state());
-        run_matrix(&router, &[Case::hidden(axum::http::Method::GET, "/")]).await;
+        run_matrix(
+            &router,
+            &[
+                Case::hidden(Method::GET, "/"),
+                Case::hidden(Method::GET, "/_skeleton"),
+                Case::hidden(Method::GET, "/agents"),
+            ],
+        )
+        .await;
     }
 }

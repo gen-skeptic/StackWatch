@@ -103,18 +103,9 @@ mod tests {
     use axum::http::{Method, StatusCode, header};
 
     use super::{ASSETS, CACHE_CONTROL, STYLESHEET_FILE, css};
-    use crate::roles::serve;
     use crate::roles::testing::public_state;
-    use crate::web::stack::HardenedRouter;
-    use crate::web::testing::{Actor, send};
-
-    async fn get_raw(
-        router: &HardenedRouter,
-        path: &str,
-    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
-        let reply = send(router, Actor::Anonymous, Method::GET, path).await;
-        (reply.status, reply.headers, reply.body)
-    }
+    use crate::roles::{agents, serve};
+    use crate::web::testing::{Actor, assert_identical, send};
 
     /// The declarations of the theme block that follows `selector`.
     fn declarations(selector: &str) -> Vec<(&str, &str)> {
@@ -195,35 +186,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn static_assets_have_the_expected_types_and_immutable_cache() {
-        let router = serve::app(public_state());
-        let (status, headers, body) = get_raw(&router, &format!("/static/{STYLESHEET_FILE}")).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers[header::CONTENT_TYPE], "text/css; charset=utf-8");
-        assert_eq!(headers[header::CACHE_CONTROL], CACHE_CONTROL);
-        assert_eq!(body, css().as_bytes());
+    async fn static_assets_have_the_same_immutable_responses_on_both_origins() {
+        let serve = serve::app(public_state());
+        let agents = agents::app(public_state());
+        for asset in ASSETS {
+            let path = format!("/static/{}", asset.path);
+            let public = send(&serve, Actor::Anonymous, Method::GET, &path).await;
+            let agents_origin = send(&agents, Actor::Anonymous, Method::GET, &path).await;
+            assert_identical(&public, &agents_origin, &path);
+            assert_eq!(public.status, StatusCode::OK, "{path}");
+            assert_eq!(
+                public.headers[header::CONTENT_TYPE],
+                asset.content_type,
+                "{path}"
+            );
+            assert_eq!(
+                public.headers[header::CACHE_CONTROL],
+                CACHE_CONTROL,
+                "{path}"
+            );
+            assert_eq!(
+                public.headers[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff",
+                "{path}"
+            );
+            assert_eq!(public.body, asset.body, "{path}");
+        }
+    }
 
+    #[test]
+    fn stylesheet_urls_refer_to_bundled_woff2_fonts() {
+        assert_eq!(ASSETS[0].content_type, "text/css; charset=utf-8");
         let mut count = 0;
         for part in css().split("url(").skip(1) {
             let path = part.split(')').next().unwrap();
             assert!(path.starts_with("fonts/") && !path.contains("//"), "{path}");
-            let (status, headers, body) = get_raw(&router, &format!("/static/{path}")).await;
-            assert_eq!(status, StatusCode::OK, "{path}");
-            assert_eq!(headers[header::CONTENT_TYPE], "font/woff2");
-            assert_eq!(headers[header::CACHE_CONTROL], CACHE_CONTROL);
-            assert!(body.starts_with(b"wOF2"), "{path} is not woff2");
+            let font = ASSETS.iter().find(|asset| asset.path == path).unwrap();
+            assert_eq!(font.content_type, "font/woff2");
+            assert!(font.body.starts_with(b"wOF2"), "{path} is not woff2");
             count += 1;
         }
         assert_eq!(count, 4);
-
-        for asset in ASSETS.iter().filter(|asset| asset.path.ends_with(".txt")) {
-            let (status, headers, body) =
-                get_raw(&router, &format!("/static/{}", asset.path)).await;
-            assert_eq!(status, StatusCode::OK, "{}", asset.path);
-            assert_eq!(headers[header::CONTENT_TYPE], "text/plain; charset=utf-8");
-            assert_eq!(headers[header::CACHE_CONTROL], CACHE_CONTROL);
-            assert!(String::from_utf8(body).unwrap().contains("Authors"));
-        }
     }
 
     #[test]
@@ -234,33 +237,46 @@ mod tests {
             .unwrap();
         assert!(css().contains(&format!("/static/{}", notices.path)));
 
+        assert_eq!(notices.content_type, "text/plain; charset=utf-8");
         let body = std::str::from_utf8(notices.body).unwrap();
         for licence in ASSETS
             .iter()
             .filter(|asset| asset.path.starts_with("fonts/OFL-"))
         {
             assert!(body.contains(&format!("/static/{}", licence.path)));
+            assert_eq!(licence.content_type, "text/plain; charset=utf-8");
         }
     }
 
     #[tokio::test]
     async fn missing_assets_match_the_public_not_found_response() {
-        let router = serve::app(public_state());
-        let unknown = get_raw(&router, "/unmatched").await;
-        assert_eq!(unknown.0, StatusCode::NOT_FOUND);
-        assert_eq!(unknown.1[header::CONTENT_TYPE], "text/html; charset=utf-8");
-        assert_eq!(unknown.1[header::CACHE_CONTROL], "no-store");
-        let html = std::str::from_utf8(&unknown.2).unwrap();
+        let serve = serve::app(public_state());
+        let agents = agents::app(public_state());
+        let unknown = send(&serve, Actor::Anonymous, Method::GET, "/unmatched").await;
+        assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            unknown.headers[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(unknown.headers[header::CACHE_CONTROL], "no-store");
+        let html = std::str::from_utf8(&unknown.body).unwrap();
         assert!(html.contains(r#"<meta name="robots" content="noindex">"#));
         assert!(html.contains(r#"<nav class="site-nav" aria-label="Main">"#));
         assert!(html.contains("Page not found"));
-        for path in [
-            "/static/",
-            "/static/nope.css",
-            "/static/stackwatch.css",
-            "/static/../Cargo.toml",
-        ] {
-            assert_eq!(get_raw(&router, path).await, unknown, "{path}");
+        assert!(html.contains(&format!(
+            r#"<link rel="stylesheet" href="/static/{STYLESHEET_FILE}">"#
+        )));
+
+        for router in [&serve, &agents] {
+            for path in [
+                "/static/",
+                "/static/nope.css",
+                "/static/stackwatch.css",
+                "/static/../Cargo.toml",
+            ] {
+                let reply = send(router, Actor::Anonymous, Method::GET, path).await;
+                assert_identical(&reply, &unknown, path);
+            }
         }
     }
 

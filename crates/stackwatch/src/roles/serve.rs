@@ -45,7 +45,7 @@ async fn landing() -> axum::response::Response {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::Method;
+    use axum::http::{Method, header};
 
     use super::*;
     use crate::roles::testing::public_state;
@@ -67,9 +67,35 @@ mod tests {
     #[tokio::test]
     async fn serves_the_security_headers_and_a_404_for_unknown_paths() {
         let router = app(public_state());
-        run_matrix(&router, &[Case::get("/nope", [404, 404, 404, 404])]).await;
+        run_matrix(
+            &router,
+            &[
+                Case::get("/", [200; 4]),
+                Case::get("/favicon.ico", [204; 4]),
+                Case::hidden(Method::GET, "/_skeleton"),
+                Case::hidden(Method::GET, "/agents"),
+            ],
+        )
+        .await;
+
+        for path in ["/", "/favicon.ico", "/nope"] {
+            let reply = send(&router, Actor::Anonymous, Method::GET, path).await;
+            assert_eq!(
+                reply.headers[header::CONTENT_SECURITY_POLICY],
+                public_state().csp()
+            );
+            assert_eq!(
+                reply.headers[header::STRICT_TRANSPORT_SECURITY],
+                "max-age=31536000"
+            );
+            assert_eq!(reply.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(
+                reply.headers[header::REFERRER_POLICY],
+                "strict-origin-when-cross-origin"
+            );
+            assert_eq!(reply.headers["cross-origin-opener-policy"], "same-origin");
+        }
         let reply = send(&router, Actor::Anonymous, Method::GET, "/nope").await;
-        assert!(reply.headers.contains_key("content-security-policy"));
         let again = send(&router, Actor::User(USER_A), Method::GET, "/other").await;
         assert_identical(&reply, &again, "404s");
     }

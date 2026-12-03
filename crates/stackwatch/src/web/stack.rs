@@ -267,7 +267,7 @@ mod tests {
         let r = send(&fake_app(), Actor::Anonymous, Method::POST, "/public").await;
         assert_eq!(r.status, 405);
         assert!(r.headers.contains_key("allow"));
-        assert!(String::from_utf8_lossy(&r.body).contains("<h1>"));
+        assert!(String::from_utf8_lossy(&r.body).contains("We could not finish that"));
     }
 
     #[tokio::test]
@@ -289,7 +289,7 @@ mod tests {
             );
             assert_eq!(response.headers[header::CACHE_CONTROL], "no-store");
             let body = String::from_utf8(response.body).unwrap();
-            assert!(body.contains("<h1>"), "{body}");
+            assert!(body.contains("We could not finish that"), "{body}");
             for private in ["sample", "u64", "RequiredContext"] {
                 assert!(!body.contains(private), "{body}");
             }
@@ -311,7 +311,11 @@ mod tests {
         let start = tokio::time::Instant::now();
         let reply = send_request(&router, Actor::Anonymous, form_request(body)).await;
         assert_eq!(reply.status, 408);
-        assert!(String::from_utf8(reply.body).unwrap().contains("<h1>"));
+        assert!(
+            String::from_utf8(reply.body)
+                .unwrap()
+                .contains("We could not finish that")
+        );
         assert_eq!(start.elapsed(), REQUEST_TIMEOUT);
 
         let reply = send_request(

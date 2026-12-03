@@ -114,19 +114,20 @@ pub fn render<T: Template>(template: &T, no_store: bool) -> Response {
     response
 }
 
-/// The same public page for every 404, independent of the path and session.
-pub(crate) fn not_found_page() -> Response {
+/// Error pages use the same public layout regardless of the request or session.
+pub(crate) fn error_page(title: &'static str, message: &'static str) -> Response {
     let layout = Layout {
         noindex: true,
-        ..Layout::public("Page not found", "")
+        ..Layout::public(title, "")
     };
-    render(&NotFound { layout }, true)
+    render(&ErrorPage { layout, message }, true)
 }
 
 #[derive(Template)]
-#[template(path = "not-found.html")]
-struct NotFound {
+#[template(path = "error.html")]
+struct ErrorPage {
     layout: Layout,
+    message: &'static str,
 }
 
 #[derive(Template)]
