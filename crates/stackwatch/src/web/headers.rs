@@ -25,15 +25,14 @@ fn origin_of(url: &str) -> &str {
 
 /// Builds the CSP for a role whose sign-in host is at `login_url` (the OIDC
 /// issuer, for example `https://login.example.test/application/o/app/`; only
-/// its origin is used). An origin that could inject a directive
-/// (whitespace, `;`, `,`, a quote) is left out, which only tightens
-/// `form-action` to `'self'`.
+/// its origin is used). Wildcards and directive separators are rejected so
+/// the additional `form-action` source can name only the configured origin.
 pub fn content_security_policy(login_url: &str) -> HeaderValue {
     let login_origin = origin_of(login_url);
     let safe = login_origin.is_ascii()
         && !login_origin
             .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ';' | ',' | '\''));
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ';' | ',' | '\'' | '*'));
     let login_origin = if safe { login_origin } else { "" };
     let policy = format!(
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
@@ -124,5 +123,13 @@ mod tests {
             assert!(csp.contains("form-action 'self';"), "{csp}");
             assert!(!csp.contains("x.test"), "{csp}");
         }
+    }
+
+    #[test]
+    fn csp_refuses_a_wildcard_issuer_origin() {
+        let csp = content_security_policy("https://*.example.test/application/o/app/");
+        let csp = csp.to_str().unwrap();
+        assert!(csp.contains("form-action 'self';"), "{csp}");
+        assert!(!csp.contains('*'), "{csp}");
     }
 }
