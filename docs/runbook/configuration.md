@@ -23,7 +23,9 @@ The database TLS client uses rustls with AWS-LC and the container's trust store.
 
 Run the image's Job before rolling out its serving roles. For an application rollback, rerun the previous image's Job and roll out that image. Later successful migrations stay in place. The older Job still validates the checksums it knows and rejects any partially applied migration.
 
-In a fresh database, `sw_migrator` owns the database and creates `public._sqlx_migrations`. Provision the roles outside StackWatch. SW-020 adds the schema baseline and grants the three serving roles `USAGE` on `public` and `SELECT (version, success)` on the ledger for readiness. Those roles need no ledger write privileges.
+Provision `sw_migrator`, `sw_web`, `sw_worker` and `sw_agents` outside StackWatch before running the Job. The dedicated database belongs to `sw_migrator`, which has `BYPASSRLS` and can create objects in `public` without superuser, `CREATEDB` or `CREATEROLE`. Run the first migration as this role so it owns `public._sqlx_migrations`.
+
+The schema baseline (SW-020) gives the three serving roles `USAGE` on `public` and `SELECT (version, success)` on the ledger for readiness. It revokes database `TEMP` from `PUBLIC` and removes the default `PUBLIC` execute privilege on new functions owned by `sw_migrator`. Leave database `TEMP` and schema creation ungranted for runtime logins. Provision the production-only `sw_orphan` login separately when needed. It has no access to the ledger.
 
 ## >_ Client address and rate-limit key
 

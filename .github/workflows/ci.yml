@@ -79,7 +79,14 @@ jobs:
       - name: PostgreSQL integration tests
         env:
           DATABASE_URL: postgres://postgres:stackwatch_ci@127.0.0.1:5432/postgres?sslmode=disable
-        run: cargo test --locked --lib --test database -- --ignored
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          STACKWATCH_TEST_ROLE_PASSWORD="$(cat /proc/sys/kernel/random/uuid)"
+          export STACKWATCH_TEST_ROLE_PASSWORD
+          docker exec -i -e STACKWATCH_TEST_ROLE_PASSWORD "$POSTGRES_CONTAINER" \
+            psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < crates/stackwatch/tests/fixtures/database_roles.sql
+          cargo test --locked --lib --test database -- --ignored
   deny:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
