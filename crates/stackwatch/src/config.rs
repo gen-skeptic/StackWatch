@@ -20,6 +20,7 @@ use std::fmt;
 use std::net::SocketAddr;
 
 use axum::http::Uri;
+use axum::http::uri::Authority;
 
 use crate::Role;
 
@@ -77,6 +78,9 @@ impl BaseUrl {
         if authority.as_str().contains('@') {
             return Err("must not contain credentials");
         }
+        if !valid_port(authority) {
+            return Err("has an invalid port");
+        }
         if uri.query().is_some() {
             return Err("must not contain a query");
         }
@@ -113,6 +117,9 @@ pub struct Issuer(String);
 
 impl Issuer {
     pub fn parse(input: &str) -> Result<Self, &'static str> {
+        if input != input.trim() {
+            return Err("must not contain surrounding whitespace");
+        }
         if input.contains('#') {
             return Err("must not contain a fragment");
         }
@@ -123,6 +130,9 @@ impl Issuer {
         let authority = uri.authority().ok_or("must include a host")?;
         if authority.as_str().contains('@') {
             return Err("must not contain credentials");
+        }
+        if !valid_port(authority) {
+            return Err("has an invalid port");
         }
         let scheme = uri.scheme_str().unwrap_or_default();
         match scheme {
@@ -146,6 +156,18 @@ impl Issuer {
 impl fmt::Display for Issuer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+/// A port, when present, must be a number that fits in a `u16`. (`http`
+/// parses a bad port as "no port", so check the text after the host.)
+fn valid_port(authority: &Authority) -> bool {
+    match authority.as_str().strip_prefix(authority.host()) {
+        Some("") => true,
+        Some(rest) => rest
+            .strip_prefix(':')
+            .is_some_and(|port| port.parse::<u16>().is_ok()),
+        None => false,
     }
 }
 
@@ -432,6 +454,8 @@ mod tests {
             "https://app.example.test/path",
             "https://app.example.test/?q=1",
             "https://app.example.test/#frag",
+            "https://app.example.test:99999",
+            "https://app.example.test:65536",
             "https://",
             "",
         ] {
@@ -492,6 +516,8 @@ mod tests {
             "https://login.example.test/#frag",
             " https://login.example.test/",
             "https://login.example.test/ ",
+            "https://login.example.test:99999/",
+            "https://login.example.test:65536/",
             "HTTPS://login.example.test/",
             "ftp://login.example.test/",
             "https://",
@@ -499,5 +525,24 @@ mod tests {
         ] {
             assert!(Issuer::parse(bad).is_err(), "{bad:?} should be rejected");
         }
+    }
+
+    #[test]
+    fn issuer_names_surrounding_whitespace() {
+        for raw in [
+            "https://login.example.test/\n",
+            " https://login.example.test/",
+        ] {
+            assert_eq!(
+                Issuer::parse(raw),
+                Err("must not contain surrounding whitespace")
+            );
+        }
+    }
+
+    #[test]
+    fn ports_up_to_65535_are_accepted() {
+        assert!(BaseUrl::parse("https://app.example.test:65535").is_ok());
+        assert!(Issuer::parse("https://login.example.test:65535/").is_ok());
     }
 }

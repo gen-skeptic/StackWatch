@@ -51,8 +51,8 @@ async fn main() -> ExitCode {
         }
     };
 
-    eprintln!("stackwatch {}: starting", role.name());
-    match roles::run(config, Arc::new(SystemClock), shutdown_signal()).await {
+    let on_ready = |addr| eprintln!("stackwatch {}: listening on {addr}", role.name());
+    match roles::run(config, Arc::new(SystemClock), on_ready, shutdown_signal()).await {
         Ok(()) => {
             eprintln!("stackwatch {}: stopped", role.name());
             ExitCode::SUCCESS

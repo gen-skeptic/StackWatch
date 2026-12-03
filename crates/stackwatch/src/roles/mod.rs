@@ -81,9 +81,12 @@ pub async fn serve_until(
 }
 
 /// Starts the role described by `config` and runs it until `shutdown`.
+/// `on_ready` is called with the bound address once the listener is bound,
+/// before the first request is served.
 pub async fn run(
     config: Config,
     clock: SharedClock,
+    on_ready: impl FnOnce(SocketAddr),
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let (listen, router) = match config {
@@ -106,6 +109,7 @@ pub async fn run(
         Config::Worker(c) => (c.common.listen, worker::app(WorkerState { clock })),
     };
     let listener = TcpListener::bind(listen).await?;
+    on_ready(listener.local_addr()?);
     serve_until(listener, router, shutdown).await
 }
 
@@ -175,9 +179,14 @@ mod tests {
             Config::Agents(public()),
         ];
         for config in configs {
-            run(config, testing::fixed_clock(), std::future::ready(()))
-                .await
-                .expect("role exits cleanly");
+            run(
+                config,
+                testing::fixed_clock(),
+                |_| {},
+                std::future::ready(()),
+            )
+            .await
+            .expect("role exits cleanly");
         }
     }
 
