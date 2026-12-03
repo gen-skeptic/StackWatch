@@ -9,7 +9,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use sqlx::migrate::{Migration, MigrationType, Migrator};
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{ConnectOptions, PgPool, SqlSafeStr, query, query_scalar};
+use sqlx::{ConnectOptions, PgPool, SqlSafeStr, query, query_scalar, raw_sql};
 use stackwatch::Role;
 use stackwatch::web::internal::{InternalState, app};
 use tower::ServiceExt;
@@ -177,49 +177,135 @@ async fn readiness_has_a_deadline_and_recovers_after_a_database_lock(
 
 #[sqlx::test(migrations = false)]
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
-async fn runtime_probe_needs_only_the_readiness_columns(pool: PgPool) -> sqlx::Result<()> {
-    apply(&pool);
-    query(
+async fn schema_baseline_limits_each_database_login(pool: PgPool) -> sqlx::Result<()> {
+    // SQLx creates the scratch database as the test administrator. Mirror CNPG ownership.
+    raw_sql(
         "DO $$ BEGIN
-            CREATE ROLE sw013_probe_fixture NOLOGIN;
-        EXCEPTION WHEN duplicate_object THEN
-            NULL;
+            EXECUTE format('ALTER DATABASE %I OWNER TO sw_migrator', current_database());
         END $$",
     )
     .execute(&pool)
     .await?;
-    let probe_pool = PgPoolOptions::new()
-        .after_connect(|connection, _| {
-            Box::pin(async move {
-                query("SET ROLE sw013_probe_fixture")
-                    .execute(connection)
-                    .await?;
-                Ok(())
-            })
-        })
-        .connect_with((*pool.connect_options()).clone())
-        .await?;
 
-    unready(&probe_pool).await;
-    query("GRANT USAGE ON SCHEMA public TO sw013_probe_fixture")
-        .execute(&pool)
-        .await?;
-    query("GRANT SELECT (version, success) ON public._sqlx_migrations TO sw013_probe_fixture")
-        .execute(&pool)
-        .await?;
-    ready(&probe_pool).await;
-    assert!(
-        query("UPDATE public._sqlx_migrations SET success = false")
-            .execute(&probe_pool)
-            .await
-            .is_err()
+    let migrator = login(&pool, "sw_migrator").await?;
+    let is_migration_owner: bool = query_scalar(
+        "SELECT rolbypassrls AND NOT (rolsuper OR rolcreatedb OR rolcreaterole)
+         FROM pg_catalog.pg_roles WHERE rolname = session_user",
+    )
+    .fetch_one(&migrator)
+    .await?;
+    assert!(is_migration_owner);
+    apply(&migrator);
+    apply(&migrator);
+
+    let owned_schemas: Vec<String> = query_scalar(
+        "SELECT nspname::text FROM pg_catalog.pg_namespace
+         WHERE pg_catalog.pg_get_userbyid(nspowner) = 'sw_migrator'
+         ORDER BY nspname",
+    )
+    .fetch_all(&migrator)
+    .await?;
+    assert_eq!(
+        owned_schemas,
+        ["agents", "app", "catalog", "ops", "sessions"]
     );
-    probe_pool.close().await;
-    query("DROP OWNED BY sw013_probe_fixture")
-        .execute(&pool)
+    let ledger_owner: String = query_scalar(
+        "SELECT pg_catalog.pg_get_userbyid(relowner)::text FROM pg_catalog.pg_class
+         WHERE oid = 'public._sqlx_migrations'::regclass",
+    )
+    .fetch_one(&migrator)
+    .await?;
+    assert_eq!(ledger_owner, "sw_migrator");
+
+    // Future objects get no blanket grants, even where a role has schema usage.
+    raw_sql(
+        "CREATE TABLE public.sw020_fixture (id integer);
+         CREATE FUNCTION public.sw020_fixture() RETURNS integer LANGUAGE sql AS 'SELECT 1';",
+    )
+    .execute(&migrator)
+    .await?;
+
+    for (role, expected_schemas) in [
+        (
+            "sw_web",
+            &["app", "catalog", "ops", "public", "sessions"][..],
+        ),
+        ("sw_worker", &["app", "catalog", "ops", "public"][..]),
+        ("sw_agents", &["agents", "public"][..]),
+        ("sw_orphan", &[][..]),
+    ] {
+        let runtime = login(&pool, role).await?;
+        let actual_schemas: Vec<String> = query_scalar(
+            "SELECT nspname::text FROM pg_catalog.pg_namespace
+             WHERE nspname IN ('agents', 'app', 'catalog', 'ops', 'public', 'sessions')
+             AND pg_catalog.has_schema_privilege(oid, 'USAGE')
+             ORDER BY nspname",
+        )
+        .fetch_all(&runtime)
         .await?;
-    query("DROP ROLE sw013_probe_fixture")
-        .execute(&pool)
-        .await?;
+        assert_eq!(actual_schemas, expected_schemas, "{role}");
+
+        assert_denied(&runtime, "CREATE TEMP TABLE sw020_temp (id integer)").await;
+        assert_denied(&runtime, "CREATE SCHEMA sw020_schema").await;
+        for schema in expected_schemas {
+            let can_create: bool = query_scalar("SELECT has_schema_privilege($1, 'CREATE')")
+                .bind(schema)
+                .fetch_one(&runtime)
+                .await?;
+            assert!(!can_create, "{role} can create objects in {schema}");
+        }
+        if role == "sw_orphan" {
+            unready(&runtime).await;
+            assert_denied(
+                &runtime,
+                "SELECT version, success FROM public._sqlx_migrations",
+            )
+            .await;
+        } else {
+            ready(&runtime).await;
+            let readable_columns: Vec<String> = query_scalar(
+                "SELECT attname::text FROM pg_catalog.pg_attribute
+                 WHERE attrelid = 'public._sqlx_migrations'::regclass
+                 AND attnum > 0 AND NOT attisdropped
+                 AND pg_catalog.has_column_privilege(attrelid, attnum, 'SELECT')
+                 ORDER BY attname",
+            )
+            .fetch_all(&runtime)
+            .await?;
+            assert_eq!(readable_columns, ["success", "version"], "{role}");
+            assert_denied(
+                &runtime,
+                "UPDATE public._sqlx_migrations SET success = false",
+            )
+            .await;
+            assert_denied(&runtime, "SELECT * FROM public.sw020_fixture").await;
+            assert_denied(&runtime, "INSERT INTO public.sw020_fixture VALUES (1)").await;
+            assert_denied(&runtime, "SELECT public.sw020_fixture()").await;
+        }
+        runtime.close().await;
+    }
+    migrator.close().await;
     Ok(())
+}
+
+async fn login(pool: &PgPool, role: &str) -> sqlx::Result<PgPool> {
+    let seed = std::env::var("STACKWATCH_TEST_ROLE_PASSWORD")
+        .expect("set STACKWATCH_TEST_ROLE_PASSWORD when bootstrapping the disposable database");
+    let options = (*pool.connect_options())
+        .clone()
+        .username(role)
+        .password(&format!("{seed}-{role}"));
+    let runtime = PgPoolOptions::new().connect_with(options).await?;
+    let identity: (String, String) =
+        sqlx::query_as("SELECT session_user::text, current_user::text")
+            .fetch_one(&runtime)
+            .await?;
+    assert_eq!(identity, (role.into(), role.into()));
+    Ok(runtime)
+}
+
+async fn assert_denied(pool: &PgPool, sql: &'static str) {
+    let error = query(sql).execute(pool).await.expect_err(sql);
+    let code = error.as_database_error().and_then(|error| error.code());
+    assert_eq!(code.as_deref(), Some("42501"), "{sql}: {error}");
 }
