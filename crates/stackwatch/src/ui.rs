@@ -136,7 +136,9 @@ mod tests {
         assert!(html.contains(r#"<main id="main" tabindex="-1""#));
         assert!(html.contains(r#"<nav aria-label="Footer">"#));
         assert!(html.contains("<footer"));
-        assert!(html.contains("Your personalized list of <em>vulnerabilities</em> in one place"));
+        assert!(html.contains(
+            "Get notified on all your <em>vulnerabilities</em> in real time from one place."
+        ));
         assert!(html.contains(r#"<link rel="stylesheet" href="/assets/stackwatch.css">"#));
         assert!(!html.to_lowercase().contains("dautel"), "no Dautel mark");
     }

@@ -37,7 +37,7 @@ pub fn app(state: PublicState) -> HardenedRouter {
 async fn landing() -> axum::response::Response {
     crate::ui::render(&crate::ui::Landing {
         layout: crate::ui::Layout::public(
-            "Your personalized list of vulnerabilities in one place",
+            "Get notified on all your vulnerabilities in real time from one place.",
             "/",
         ),
     })
