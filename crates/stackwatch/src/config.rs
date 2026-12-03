@@ -13,7 +13,7 @@
 //! | --- | --- | --- | --- | --- |
 //! | `STACKWATCH_DATABASE_URL` | required | required | required | secret; `postgres://` or `postgresql://` |
 //! | `STACKWATCH_PUBLIC_BASE_URL` | required | - | required | the role's own public origin |
-//! | `STACKWATCH_OIDC_ISSUER` | required | - | required | issuer origin |
+//! | `STACKWATCH_OIDC_ISSUER` | required | - | required | issuer, kept exactly as given (path and trailing slash allowed); https, or http on loopback only |
 //! | `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | defaults: serve `0.0.0.0:8080`, worker `0.0.0.0:9090`, agents `0.0.0.0:8081` |
 
 use std::fmt;
@@ -55,14 +55,19 @@ impl fmt::Display for Secret {
     }
 }
 
-/// An absolute `http` or `https` origin with no credentials, query or path,
-/// stored without a trailing slash. Used for the public base URL, the OIDC
-/// issuer and (in later stories) outbound source base URLs.
+/// An absolute `http` or `https` origin with no credentials, query, fragment
+/// or path. Scheme and host are lowercased and a trailing slash is dropped.
+/// Used for the public base URL. Base URLs that carry a path (outbound source
+/// endpoints in later stories) need their own type; the OIDC issuer uses
+/// [`Issuer`], which must not be normalised.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseUrl(String);
 
 impl BaseUrl {
     pub fn parse(input: &str) -> Result<Self, &'static str> {
+        if input.contains('#') {
+            return Err("must not contain a fragment");
+        }
         let uri: Uri = input.parse().map_err(|_| "is not a valid URL")?;
         let scheme = match uri.scheme_str() {
             Some(s @ ("http" | "https")) => s,
@@ -78,7 +83,7 @@ impl BaseUrl {
         if !matches!(uri.path(), "" | "/") {
             return Err("must be an origin without a path");
         }
-        Ok(Self(format!("{scheme}://{authority}")))
+        Ok(Self(format!("{scheme}://{authority}").to_ascii_lowercase()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -95,6 +100,57 @@ impl fmt::Display for BaseUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
+}
+
+/// The OIDC issuer identifier. It is compared byte for byte with the `iss`
+/// claim, so it is stored exactly as configured: a path and a trailing slash
+/// are kept (Authentik's per-provider issuer is
+/// `https://<host>/application/o/<slug>/`). It must be `https`, or `http` on a
+/// loopback host (local development and tests), with no credentials, query or
+/// fragment, and no surrounding whitespace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Issuer(String);
+
+impl Issuer {
+    pub fn parse(input: &str) -> Result<Self, &'static str> {
+        if input.contains('#') {
+            return Err("must not contain a fragment");
+        }
+        if input.contains('?') {
+            return Err("must not contain a query");
+        }
+        let uri: Uri = input.parse().map_err(|_| "is not a valid URL")?;
+        let authority = uri.authority().ok_or("must include a host")?;
+        if authority.as_str().contains('@') {
+            return Err("must not contain credentials");
+        }
+        let scheme = uri.scheme_str().unwrap_or_default();
+        match scheme {
+            "https" => {}
+            "http" if is_loopback(authority.host()) => {}
+            "http" => return Err("must use https (http is allowed only on loopback)"),
+            _ => return Err("must start with https://"),
+        }
+        if !input.starts_with(scheme) {
+            return Err("must start with a lowercase scheme");
+        }
+        Ok(Self(input.to_owned()))
+    }
+
+    /// The issuer exactly as configured.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Issuer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+fn is_loopback(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
 /// One validation failure. Names the variable and the rule, never the value.
@@ -132,7 +188,7 @@ pub struct Common {
 pub struct PublicConfig {
     pub common: Common,
     pub public_base_url: BaseUrl,
-    pub oidc_issuer: BaseUrl,
+    pub oidc_issuer: Issuer,
 }
 
 #[derive(Debug, Clone)]
@@ -182,21 +238,16 @@ impl Config {
             }
         };
 
-        let mut base_url = |name: &'static str| match get(name) {
-            None => {
-                problems.push(problem(name, "is required"));
-                None
-            }
-            Some(raw) => match BaseUrl::parse(raw.trim()) {
-                Ok(url) => Some(url),
-                Err(reason) => {
-                    problems.push(problem(name, reason));
-                    None
-                }
-            },
-        };
         let urls = if role.is_public() {
-            Some((base_url(PUBLIC_BASE_URL), base_url(OIDC_ISSUER)))
+            Some((
+                required(
+                    &mut problems,
+                    PUBLIC_BASE_URL,
+                    get(PUBLIC_BASE_URL),
+                    |raw| BaseUrl::parse(raw.trim()),
+                ),
+                required(&mut problems, OIDC_ISSUER, get(OIDC_ISSUER), Issuer::parse),
+            ))
         } else {
             None
         };
@@ -208,20 +259,47 @@ impl Config {
             listen,
             database_url,
         };
-        match urls {
-            None if problems.is_empty() => Ok(Config::Worker(WorkerConfig { common })),
-            Some((Some(public_base_url), Some(oidc_issuer))) if problems.is_empty() => {
-                let cfg = PublicConfig {
+        match (role, urls) {
+            (Role::Worker, _) if problems.is_empty() => Ok(Config::Worker(WorkerConfig { common })),
+            (Role::Serve, Some((Some(public_base_url), Some(oidc_issuer))))
+                if problems.is_empty() =>
+            {
+                Ok(Config::Serve(PublicConfig {
                     common,
                     public_base_url,
                     oidc_issuer,
-                };
-                Ok(match role {
-                    Role::Agents => Config::Agents(cfg),
-                    _ => Config::Serve(cfg),
-                })
+                }))
+            }
+            (Role::Agents, Some((Some(public_base_url), Some(oidc_issuer))))
+                if problems.is_empty() =>
+            {
+                Ok(Config::Agents(PublicConfig {
+                    common,
+                    public_base_url,
+                    oidc_issuer,
+                }))
             }
             _ => Err(ConfigError(problems)),
+        }
+    }
+}
+
+/// Parses a required value, recording a problem when it is missing or invalid.
+fn required<T>(
+    problems: &mut Vec<Problem>,
+    var: &'static str,
+    raw: Option<String>,
+    parse: impl Fn(&str) -> Result<T, &'static str>,
+) -> Option<T> {
+    let Some(raw) = raw else {
+        problems.push(problem(var, "is required"));
+        return None;
+    };
+    match parse(&raw) {
+        Ok(value) => Some(value),
+        Err(reason) => {
+            problems.push(problem(var, reason));
+            None
         }
     }
 }
@@ -353,10 +431,73 @@ mod tests {
             "https://user:pw@app.example.test",
             "https://app.example.test/path",
             "https://app.example.test/?q=1",
+            "https://app.example.test/#frag",
             "https://",
             "",
         ] {
             assert!(BaseUrl::parse(bad).is_err(), "{bad:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn base_url_lowercases_scheme_and_host() {
+        let url = BaseUrl::parse("HTTPS://App.Example.TEST:8443").unwrap();
+        assert_eq!(url.as_str(), "https://app.example.test:8443");
+    }
+
+    #[test]
+    fn issuer_round_trips_unchanged() {
+        for raw in [
+            "https://login.example.test/application/o/stackwatch/",
+            "https://login.example.test/application/o/stackwatch",
+            "https://login.example.test",
+            "https://login.example.test/",
+        ] {
+            let issuer = Issuer::parse(raw).unwrap();
+            assert_eq!(issuer.as_str(), raw);
+            assert_eq!(issuer.to_string(), raw);
+        }
+    }
+
+    #[test]
+    fn issuer_is_loaded_exactly_from_the_environment() {
+        let mut pairs = full();
+        pairs.retain(|(k, _)| *k != OIDC_ISSUER);
+        pairs.push((
+            OIDC_ISSUER,
+            "https://login.example.test/application/o/stackwatch/",
+        ));
+        let Config::Serve(cfg) = Config::load(Role::Serve, env(&pairs)).unwrap() else {
+            panic!("expected serve config")
+        };
+        assert_eq!(
+            cfg.oidc_issuer.as_str(),
+            "https://login.example.test/application/o/stackwatch/"
+        );
+    }
+
+    #[test]
+    fn issuer_allows_http_only_on_loopback() {
+        assert!(Issuer::parse("http://127.0.0.1:9000/realm/").is_ok());
+        assert!(Issuer::parse("http://localhost:9000").is_ok());
+        assert!(Issuer::parse("http://login.example.test").is_err());
+    }
+
+    #[test]
+    fn issuer_rejects_credentials_query_fragment_and_junk() {
+        for bad in [
+            "login.example.test",
+            "https://user:pw@login.example.test/",
+            "https://login.example.test/?x=1",
+            "https://login.example.test/#frag",
+            " https://login.example.test/",
+            "https://login.example.test/ ",
+            "HTTPS://login.example.test/",
+            "ftp://login.example.test/",
+            "https://",
+            "",
+        ] {
+            assert!(Issuer::parse(bad).is_err(), "{bad:?} should be rejected");
         }
     }
 }

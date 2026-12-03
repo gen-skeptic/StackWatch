@@ -20,7 +20,7 @@ use axum::Router;
 use tokio::net::TcpListener;
 
 use crate::clock::SharedClock;
-use crate::config::{BaseUrl, Config};
+use crate::config::{BaseUrl, Config, Issuer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -59,7 +59,7 @@ impl Role {
 pub struct PublicState {
     pub clock: SharedClock,
     pub public_base_url: BaseUrl,
-    pub oidc_issuer: BaseUrl,
+    pub oidc_issuer: Issuer,
 }
 
 /// State for the `worker` role.
@@ -130,7 +130,8 @@ pub(crate) mod testing {
         PublicState {
             clock: fixed_clock(),
             public_base_url: BaseUrl::parse("https://app.example.test").unwrap(),
-            oidc_issuer: BaseUrl::parse("https://login.example.test").unwrap(),
+            oidc_issuer: Issuer::parse("https://login.example.test/application/o/stackwatch/")
+                .unwrap(),
         }
     }
 
@@ -165,7 +166,8 @@ mod tests {
         let public = || PublicConfig {
             common: common(),
             public_base_url: BaseUrl::parse("https://app.example.test").unwrap(),
-            oidc_issuer: BaseUrl::parse("https://login.example.test").unwrap(),
+            oidc_issuer: Issuer::parse("https://login.example.test/application/o/stackwatch/")
+                .unwrap(),
         };
         let configs = [
             Config::Serve(public()),

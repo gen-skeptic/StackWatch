@@ -43,7 +43,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             body,
-            "role=serve\nnow=1970-01-01T00:00:00Z\nbase=https://app.example.test\nissuer=https://login.example.test\n"
+            "role=serve\nnow=1970-01-01T00:00:00Z\nbase=https://app.example.test\nissuer=https://login.example.test/application/o/stackwatch/\n"
         );
     }
 
