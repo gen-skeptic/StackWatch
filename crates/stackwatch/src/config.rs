@@ -14,7 +14,9 @@
 //! | `STACKWATCH_DATABASE_URL` | required | required | required | secret; `postgres://` or `postgresql://` |
 //! | `STACKWATCH_PUBLIC_BASE_URL` | required | - | required | the role's own public origin |
 //! | `STACKWATCH_OIDC_ISSUER` | required | - | required | issuer, kept exactly as given (path and trailing slash allowed); https, or http on loopback only |
-//! | `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | defaults: serve `0.0.0.0:8080`, worker `0.0.0.0:9090`, agents `0.0.0.0:8081` |
+//! | `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | defaults: serve `0.0.0.0:8080`, worker `0.0.0.0:9090`, agents `0.0.0.0:8081`; the worker's only listener is internal |
+//! | `STACKWATCH_INTERNAL_LISTEN_ADDR` | optional | - | optional | health and metrics only; defaults: serve `0.0.0.0:9091`, agents `0.0.0.0:9092`; must differ from the public address |
+//! | `STACKWATCH_TRUSTED_PROXIES` | optional | - | optional | comma-separated addresses or ranges whose `X-Forwarded-For` is believed; empty (the default) trusts none |
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -23,11 +25,14 @@ use axum::http::Uri;
 use axum::http::uri::Authority;
 
 use crate::Role;
+use crate::web::client_ip::TrustedProxies;
 
 pub const DATABASE_URL: &str = "STACKWATCH_DATABASE_URL";
 pub const PUBLIC_BASE_URL: &str = "STACKWATCH_PUBLIC_BASE_URL";
 pub const OIDC_ISSUER: &str = "STACKWATCH_OIDC_ISSUER";
 pub const LISTEN_ADDR: &str = "STACKWATCH_LISTEN_ADDR";
+pub const INTERNAL_LISTEN_ADDR: &str = "STACKWATCH_INTERNAL_LISTEN_ADDR";
+pub const TRUSTED_PROXIES: &str = "STACKWATCH_TRUSTED_PROXIES";
 
 /// A value that must never be printed. `Debug` and `Display` redact it.
 #[derive(Clone, PartialEq, Eq)]
@@ -209,6 +214,9 @@ pub struct Common {
 #[derive(Debug, Clone)]
 pub struct PublicConfig {
     pub common: Common,
+    /// Where `/healthz` and `/metrics` listen. Never published.
+    pub internal_listen: SocketAddr,
+    pub trusted_proxies: TrustedProxies,
     pub public_base_url: BaseUrl,
     pub oidc_issuer: Issuer,
 }
@@ -274,6 +282,44 @@ impl Config {
             None
         };
 
+        let edge = if role.is_public() {
+            let internal = match get(INTERNAL_LISTEN_ADDR) {
+                None => Some(role.default_internal_listen()),
+                Some(raw) => match raw.trim().parse::<SocketAddr>() {
+                    Ok(addr) => Some(addr),
+                    Err(_) => {
+                        problems.push(problem(
+                            INTERNAL_LISTEN_ADDR,
+                            "must be an address like 0.0.0.0:9091",
+                        ));
+                        None
+                    }
+                },
+            };
+            if let (Some(public), Some(internal)) = (listen, internal)
+                && public == internal
+                && public.port() != 0
+            {
+                problems.push(problem(
+                    INTERNAL_LISTEN_ADDR,
+                    "must differ from the public listen address",
+                ));
+            }
+            let trusted = match get(TRUSTED_PROXIES) {
+                None => Some(TrustedProxies::none()),
+                Some(raw) => match TrustedProxies::parse_list(&raw) {
+                    Ok(list) => Some(list),
+                    Err(reason) => {
+                        problems.push(problem(TRUSTED_PROXIES, reason));
+                        None
+                    }
+                },
+            };
+            Some((internal, trusted))
+        } else {
+            None
+        };
+
         let (Some(listen), Some(database_url)) = (listen, database_url) else {
             return Err(ConfigError(problems));
         };
@@ -286,8 +332,13 @@ impl Config {
             (Role::Serve, Some((Some(public_base_url), Some(oidc_issuer))))
                 if problems.is_empty() =>
             {
+                let Some((Some(internal_listen), Some(trusted_proxies))) = edge else {
+                    return Err(ConfigError(problems));
+                };
                 Ok(Config::Serve(PublicConfig {
                     common,
+                    internal_listen,
+                    trusted_proxies,
                     public_base_url,
                     oidc_issuer,
                 }))
@@ -295,8 +346,13 @@ impl Config {
             (Role::Agents, Some((Some(public_base_url), Some(oidc_issuer))))
                 if problems.is_empty() =>
             {
+                let Some((Some(internal_listen), Some(trusted_proxies))) = edge else {
+                    return Err(ConfigError(problems));
+                };
                 Ok(Config::Agents(PublicConfig {
                     common,
+                    internal_listen,
+                    trusted_proxies,
                     public_base_url,
                     oidc_issuer,
                 }))
@@ -544,5 +600,53 @@ mod tests {
     fn ports_up_to_65535_are_accepted() {
         assert!(BaseUrl::parse("https://app.example.test:65535").is_ok());
         assert!(Issuer::parse("https://login.example.test:65535/").is_ok());
+    }
+
+    #[test]
+    fn internal_listener_and_trusted_proxies_have_safe_defaults() {
+        let Config::Serve(cfg) = Config::load(Role::Serve, env(&full())).unwrap() else {
+            panic!("expected serve config")
+        };
+        assert_eq!(cfg.internal_listen.port(), 9091);
+        assert!(cfg.trusted_proxies.is_empty());
+        let Config::Agents(cfg) = Config::load(Role::Agents, env(&full())).unwrap() else {
+            panic!("expected agents config")
+        };
+        assert_eq!(cfg.internal_listen.port(), 9092);
+    }
+
+    #[test]
+    fn internal_listener_and_trusted_proxies_are_validated() {
+        let mut pairs = full();
+        pairs.push((INTERNAL_LISTEN_ADDR, "127.0.0.1:9999"));
+        pairs.push((TRUSTED_PROXIES, "10.42.0.0/16, fd00::/8"));
+        let Config::Serve(cfg) = Config::load(Role::Serve, env(&pairs)).unwrap() else {
+            panic!("expected serve config")
+        };
+        assert_eq!(cfg.internal_listen.port(), 9999);
+        assert!(cfg.trusted_proxies.contains("10.42.1.1".parse().unwrap()));
+
+        let mut bad = full();
+        bad.push((INTERNAL_LISTEN_ADDR, "nope"));
+        bad.push((TRUSTED_PROXIES, "10.0.0.0/8,hunter2"));
+        let err = Config::load(Role::Serve, env(&bad)).unwrap_err();
+        let vars: Vec<_> = err.0.iter().map(|p| p.var).collect();
+        assert_eq!(vars, [INTERNAL_LISTEN_ADDR, TRUSTED_PROXIES]);
+        assert!(!format!("{err}").contains("hunter2"));
+    }
+
+    #[test]
+    fn internal_and_public_listeners_must_differ() {
+        let mut pairs = full();
+        pairs.push((LISTEN_ADDR, "0.0.0.0:8080"));
+        pairs.push((INTERNAL_LISTEN_ADDR, "0.0.0.0:8080"));
+        let err = Config::load(Role::Serve, env(&pairs)).unwrap_err();
+        assert_eq!(err.0[0].var, INTERNAL_LISTEN_ADDR);
+    }
+
+    #[test]
+    fn worker_does_not_read_the_public_edge_settings() {
+        let pairs = [(DATABASE_URL, DB), (TRUSTED_PROXIES, "garbage")];
+        assert!(Config::load(Role::Worker, env(&pairs)).is_ok());
     }
 }

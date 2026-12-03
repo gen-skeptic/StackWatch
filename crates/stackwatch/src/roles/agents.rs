@@ -26,7 +26,7 @@ pub fn app(state: PublicState) -> HardenedRouter {
 
 fn wrap(routes: Routes, state: &PublicState) -> HardenedRouter {
     let routes = routes.route(Access::Public, assets::ROUTE, get(assets::serve_asset));
-    harden(routes, state.csp())
+    harden(routes, state.edge())
 }
 
 #[cfg(test)]

@@ -9,8 +9,10 @@
 //! tracing arrive in SW-014; CSRF, body limits and rate limiting follow.
 
 pub mod authz;
+pub mod client_ip;
 pub mod errors;
 pub mod headers;
+pub mod internal;
 pub mod stack;
 
 #[cfg(test)]
