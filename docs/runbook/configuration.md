@@ -22,11 +22,11 @@ Later stories add their names here in the same pull request that reads them.
 `serve` and `agents` attribute each request to a client address (code: `crates/stackwatch/src/web/client_ip.rs`).
 
 - If the TCP peer is **not** in `STACKWATCH_TRUSTED_PROXIES`, the peer address is used and every forwarded header is ignored.
-- If it is, `X-Forwarded-For` is read from the right: entries in the trusted range are skipped and the first other address is the client. The leftmost entry is never used, because the visitor controls it.
-- A missing header, a header of only trusted addresses, or any entry that is not a plain IP address falls back to the peer address (the shared proxy bucket).
+- When the peer is trusted, the extractor reads `X-Forwarded-For` from the right. It skips trusted addresses, uses the first untrusted address it finds, and ignores entries to the left of that address.
+- The extractor falls back to the peer address if the header is missing, all addresses are trusted, a header value cannot be read as text, or the scan encounters an invalid IP before finding the first untrusted address. Visitors then share the proxy's bucket.
 - `X-Real-IP` and `Forwarded` are never read.
 
-DevOps: list exactly the proxy hops between the visitor and the pod (the Newt connector pods and, if the SW-005 deployment check shows Pangolin's own address in the header, that address). Do not list a wide range such as `0.0.0.0/0`. Leave it empty until the SW-005 deployment check confirms the hops.
+DevOps: list exactly the proxy hops between the visitor and the pod (the Newt connector pods and, if the SW-005 deployment check shows Pangolin's own address in the header, that address). Do not list a wide range such as `0.0.0.0/0`. Leave it empty until the SW-005 deployment check confirms the hops and verifies that the proxy chain sets or appends the observed client address.
 
 ## >_ Internal listener
 

@@ -8,17 +8,17 @@
 //!    trusted range (every forwarded header is ignored, so a visitor who
 //!    reaches the pod directly cannot choose their own key);
 //! 2. otherwise reads `X-Forwarded-For` **from the right**, skips entries that
-//!    are themselves trusted proxies, and returns the first one that is not.
-//!    The leftmost entry is never used: the client controls it
-//!    (docs/research/03-rust-web-stack.md);
-//! 3. returns the peer address when the header is missing, holds only trusted
-//!    addresses, or holds anything that is not an IP address. The visitor then
-//!    shares the proxy's bucket, which is the safe failure.
+//!    are themselves trusted proxies, and returns the first untrusted address.
+//!    It ignores the entries to the left of that address;
+//! 3. returns the peer address when the header is missing, contains only
+//!    trusted addresses, contains a non-text header value, or has an invalid
+//!    IP item encountered before finding the first untrusted address. The
+//!    visitor then shares the proxy's bucket.
 //!
 //! `X-Real-IP`, `Forwarded` and `X-Forwarded-Host` are never read.
-//! The SW-005 deployment check identifies which hops Pangolin adds.
-//! List only the verified proxy hops between the visitor and the pod in
-//! the trusted ranges.
+//! The SW-005 deployment check identifies the proxy hops and verifies that
+//! they set or append the observed client address. List only the verified
+//! hops between the visitor and the pod in the trusted ranges.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
