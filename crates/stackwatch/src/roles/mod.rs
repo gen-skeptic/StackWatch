@@ -3,9 +3,7 @@
 //! router until a shutdown future completes.
 //!
 //! `serve` and `agents` are wrapped by the shared stack in `web` (security
-//! headers, authorization, 404 rule, error pages). Real routes arrive with
-//! later stories: health and metrics (SW-012), readiness and migrations
-//! (SW-013), the UI (SW-021), the scheduler and the agents page.
+//! headers, authorization, 404 rule, error pages).
 
 pub mod agents;
 pub mod serve;

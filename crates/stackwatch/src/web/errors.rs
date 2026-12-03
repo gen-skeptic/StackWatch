@@ -6,13 +6,10 @@
 //! nothing about the request (no path, no user, no request ID), so it cannot
 //! differ. Do not add per-request data to it.
 //!
-//! The pages are plain, unstyled HTML until the base layout (SW-021) replaces
-//! them with templates. They load no script and no style, so the strict CSP
-//! needs nothing special for them.
+//! Error pages use the shared public layout.
 
-use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -69,25 +66,8 @@ pub fn deliberate_error(mut response: Response) -> Response {
     response
 }
 
-fn page(status: StatusCode, title: &str, message: &str) -> Response {
-    let body = format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"color-scheme\" content=\"dark light\">\n\
-         <meta name=\"robots\" content=\"noindex\">\n\
-         <title>{title} | StackWatch</title>\n</head>\n<body>\n\
-         <main id=\"main\">\n<h1>&gt;_ {title}</h1>\n<p>{message}</p>\n\
-         <p><a href=\"/\">Go to the home page</a></p>\n</main>\n</body>\n</html>\n"
-    );
-    let mut response = Response::new(Body::from(body));
-    *response.status_mut() = status;
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/html; charset=utf-8"),
-    );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    deliberate_error(response)
+fn page(status: StatusCode, title: &'static str, message: &'static str) -> Response {
+    deliberate_error((status, crate::ui::error_page(title, message)).into_response())
 }
 
 /// Canonicalizes every 404 and replaces unmarked errors with generic pages.
@@ -140,13 +120,43 @@ mod tests {
         assert_eq!(AppError::Internal.into_response().status(), 500);
     }
 
-    #[test]
-    fn pages_are_not_cacheable_html() {
-        let r = not_found();
-        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
-        assert_eq!(
-            r.headers()[header::CONTENT_TYPE],
-            "text/html; charset=utf-8"
-        );
+    #[tokio::test]
+    async fn app_error_pages_share_the_public_layout_and_disable_caching() {
+        for (error, title, message) in [
+            (
+                AppError::NotFound,
+                "Page not found",
+                "We could not find that page. It may not exist, or you may not have access to it.",
+            ),
+            (
+                AppError::Forbidden,
+                "Not allowed",
+                "You can see this, but you are not allowed to do that.",
+            ),
+            (
+                AppError::Internal,
+                "Something went wrong on our side",
+                "We could not finish that. Try again in a moment.",
+            ),
+        ] {
+            let response = error.into_response();
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "text/html; charset=utf-8"
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let html = std::str::from_utf8(&bytes).unwrap();
+            assert!(html.contains(&format!("<title>{title} | StackWatch</title>")));
+            assert!(html.contains(message));
+            assert!(html.contains(r#"<meta name="robots" content="noindex">"#));
+            assert!(html.contains(r#"<nav class="site-nav" aria-label="Main">"#));
+            assert!(html.contains(&format!(
+                r#"<link rel="stylesheet" href="/static/{}">"#,
+                crate::assets::STYLESHEET_FILE
+            )));
+        }
     }
 }
