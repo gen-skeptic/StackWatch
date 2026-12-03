@@ -8,9 +8,11 @@
 //! (`clock`) and an `app(state)` function (`roles`), so tests and
 //! `main` build the same router.
 
+pub mod assets;
 pub mod clock;
 pub mod config;
 pub mod roles;
+pub mod ui;
 pub mod web;
 
 pub use roles::Role;

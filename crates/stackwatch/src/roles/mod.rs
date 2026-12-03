@@ -147,6 +147,21 @@ pub(crate) mod testing {
         }
     }
 
+    /// Sends one GET and returns the status, headers and raw body.
+    pub async fn get_raw(
+        router: Router,
+        path: &str,
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let response = router
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
     /// Sends one GET through the router and returns the status and body.
     pub async fn get(router: Router, path: &str) -> (StatusCode, String) {
         let response = router

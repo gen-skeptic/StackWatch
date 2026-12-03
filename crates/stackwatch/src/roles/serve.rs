@@ -1,9 +1,9 @@
 //! The `serve` role: the public product.
-//!
-//! No product routes exist yet; they arrive with the UI stories. Until then
-//! every path returns the canonical 404 through the shared middleware stack.
+
+use axum::routing::get;
 
 use super::PublicState;
+use crate::web::authz::Access;
 use crate::web::stack::{HardenedRouter, Routes, harden};
 
 /// Builds the public role's completed middleware stack.
@@ -17,7 +17,24 @@ use crate::web::stack::{HardenedRouter, Routes, harden};
 /// }
 /// ```
 pub fn app(state: PublicState) -> HardenedRouter {
-    harden(Routes::new(), state.csp())
+    let routes = Routes::new()
+        .route(Access::Public, "/", get(landing))
+        .route(
+            Access::Public,
+            "/assets/{*path}",
+            get(crate::assets::serve_asset),
+        );
+    harden(routes, state.csp())
+}
+
+/// Placeholder landing page on the base layout; the real one is SW-029.
+async fn landing() -> axum::response::Response {
+    crate::ui::render(&crate::ui::Landing {
+        layout: crate::ui::Layout::public(
+            "Your personalized list of vulnerabilities in one place",
+            "/",
+        ),
+    })
 }
 
 #[cfg(test)]
