@@ -134,7 +134,7 @@ mod tests {
     use super::*;
     use crate::web::authz::{Principal, UserId};
     use crate::web::errors::AppError;
-    use crate::web::testing::{Actor, Case, run_matrix, send, send_request};
+    use crate::web::testing::{Actor, Case, USER_A, USER_B, run_matrix, send, send_request};
 
     const FORM_TYPE: &str = "application/x-www-form-urlencoded";
 
@@ -146,8 +146,8 @@ mod tests {
         Path(id): Path<u64>,
     ) -> Result<&'static str, AppError> {
         let owner = match id {
-            1 => UserId(1),
-            2 => UserId(2),
+            1 => USER_A,
+            2 => USER_B,
             _ => return Err(AppError::NotFound),
         };
         principal.must_own(owner)?;
@@ -242,7 +242,8 @@ mod tests {
         let router = fake_app();
         let cases = [
             Case::get("/public", [200, 200, 200, 200]),
-            Case::get("/stack/1", [303, 200, 404, 404]).with_actor(Actor::User(UserId(3)), 404),
+            Case::get("/stack/1", [303, 200, 404, 404])
+                .with_actor(Actor::User(UserId(uuid::Uuid::from_u128(3))), 404),
             Case::get("/stack/2", [303, 404, 200, 404]),
             Case::get("/stack/99", [303, 404, 404, 404]),
             Case::get("/admin/tools", [404, 404, 404, 200]),

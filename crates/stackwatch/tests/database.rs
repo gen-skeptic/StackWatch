@@ -12,8 +12,10 @@ use sqlx::migrate::{Migration, MigrationType, Migrator};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{ConnectOptions, PgPool, SqlSafeStr, query, query_scalar, raw_sql};
 use stackwatch::Role;
+use stackwatch::database::tenant::{TeamId, UserId, WebTransaction};
 use stackwatch::web::internal::{InternalState, app};
 use tower::ServiceExt;
+use uuid::Uuid;
 
 const NEWER_VERSION: i64 = i64::MAX;
 
@@ -198,16 +200,7 @@ async fn readiness_has_a_deadline_and_recovers_after_a_database_lock(
 #[sqlx::test(migrations = false)]
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn schema_baseline_limits_each_database_login(pool: PgPool) -> sqlx::Result<()> {
-    // SQLx creates the scratch database as the test administrator. Mirror CNPG ownership.
-    raw_sql(
-        "DO $$ BEGIN
-            EXECUTE format('ALTER DATABASE %I OWNER TO sw_migrator', current_database());
-        END $$",
-    )
-    .execute(&pool)
-    .await?;
-
-    let migrator = login(&pool, "sw_migrator").await?;
+    let migrator = login_migrator(&pool).await?;
     let is_migration_owner: bool = query_scalar(
         "SELECT rolbypassrls AND NOT (rolsuper OR rolcreatedb OR rolcreaterole)
          FROM pg_catalog.pg_roles WHERE rolname = session_user",
@@ -308,6 +301,146 @@ async fn schema_baseline_limits_each_database_login(pool: PgPool) -> sqlx::Resul
     Ok(())
 }
 
+const TENANT_QUERIES: [&str; 4] = [
+    "SELECT id FROM app.app_user",
+    "SELECT id FROM app.team",
+    "SELECT team_id FROM app.team_member",
+    "SELECT id FROM app.stack",
+];
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn tenant_rows_require_transaction_identity_and_team_membership(
+    pool: PgPool,
+) -> sqlx::Result<()> {
+    let migrator = login_migrator(&pool).await?;
+    apply(&migrator);
+    raw_sql(include_str!("fixtures/tenant_rows.sql"))
+        .execute(&migrator)
+        .await?;
+
+    let tables: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT c.relname::text, c.relrowsecurity AND c.relforcerowsecurity
+         FROM pg_catalog.pg_class AS c
+         JOIN pg_catalog.pg_namespace AS n ON c.relnamespace = n.oid
+         WHERE n.nspname = 'app' AND c.relkind = 'r' ORDER BY c.relname",
+    )
+    .fetch_all(&migrator)
+    .await?;
+    assert_eq!(
+        tables,
+        ["app_user", "stack", "team", "team_member"].map(|name| (name.into(), true))
+    );
+
+    let web = login(&pool, "sw_web").await?;
+    let user_a = UserId(Uuid::from_u128(1));
+    let user_b = UserId(Uuid::from_u128(2));
+    let team_a = TeamId(Uuid::from_u128(10));
+    let team_b = TeamId(Uuid::from_u128(20));
+    let stack_a = Uuid::from_u128(100);
+    let stack_b = Uuid::from_u128(200);
+    let backend: i32 = query_scalar("SELECT pg_catalog.pg_backend_pid()")
+        .fetch_one(&web)
+        .await?;
+    assert_unscoped(&web, backend).await?;
+
+    // Read through the serving login without any repository-side filter.
+    for (user, team, stack) in [(user_a, team_a, stack_a), (user_b, team_b, stack_b)] {
+        let mut transaction = web.begin().await?;
+        query("SELECT pg_catalog.set_config('app.user_id', $1::uuid::text, true)")
+            .bind(user.0)
+            .execute(&mut *transaction)
+            .await?;
+        for (sql, expected) in TENANT_QUERIES
+            .into_iter()
+            .zip([user.0, team.0, team.0, stack])
+        {
+            let rows: Vec<Uuid> = query_scalar(sql).fetch_all(&mut *transaction).await?;
+            assert_eq!(rows, [expected], "{sql}");
+        }
+        transaction.rollback().await?;
+        assert_unscoped(&web, backend).await?;
+    }
+
+    let mut transaction = WebTransaction::begin(&web, user_a).await?;
+    assert_eq!(
+        transaction.stack(team_a, stack_a).await?.unwrap().id,
+        stack_a
+    );
+    assert!(transaction.stack(team_b, stack_a).await?.is_none());
+    assert!(transaction.stack(team_b, stack_b).await?.is_none());
+    assert!(transaction.stack(team_a, stack_b).await?.is_none());
+    let added = transaction.create_stack(team_a, "second stack").await?;
+    assert_eq!(added.name, "second stack");
+    assert_eq!(added.id.get_version_num(), 4);
+    transaction.commit().await?;
+    assert_unscoped(&web, backend).await?;
+
+    let mut transaction = WebTransaction::begin(&web, user_b).await?;
+    assert!(transaction.stack(team_a, added.id).await?.is_none());
+    let error = transaction
+        .create_stack(team_a, "other team's stack")
+        .await
+        .expect_err("creating a stack outside the actor's memberships must fail");
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("42501")
+    );
+    drop(transaction);
+    assert_unscoped(&web, backend).await?;
+
+    for sql in [
+        "INSERT INTO app.app_user (idp_issuer, idp_subject) VALUES ('https://id.test', 'other')",
+        "INSERT INTO app.team (name, kind) VALUES ('other', 'shared')",
+        "INSERT INTO app.team_member (team_id, user_id, role)
+         VALUES ('00000000-0000-0000-0000-00000000000a',
+                 '00000000-0000-0000-0000-000000000002', 'owner')",
+    ] {
+        assert_denied(&web, sql).await;
+    }
+    for role in ["sw_worker", "sw_agents", "sw_orphan"] {
+        let runtime = login(&pool, role).await?;
+        for sql in TENANT_QUERIES {
+            assert_denied(&runtime, sql).await;
+        }
+        assert_denied(&runtime, "SELECT app.my_team_ids()").await;
+        runtime.close().await;
+    }
+    web.close().await;
+    migrator.close().await;
+    Ok(())
+}
+
+async fn assert_unscoped(pool: &PgPool, backend: i32) -> sqlx::Result<()> {
+    let state: (i32, Option<String>) = sqlx::query_as(
+        "SELECT pg_catalog.pg_backend_pid(),
+                NULLIF(pg_catalog.current_setting('app.user_id', true), '')",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(state, (backend, None));
+    for sql in TENANT_QUERIES {
+        let rows: Vec<Uuid> = query_scalar(sql).fetch_all(pool).await?;
+        assert!(rows.is_empty(), "{sql}");
+    }
+    Ok(())
+}
+
+async fn login_migrator(pool: &PgPool) -> sqlx::Result<PgPool> {
+    // SQLx creates the scratch database as the test administrator. Mirror CNPG ownership.
+    raw_sql(
+        "DO $$ BEGIN
+            EXECUTE format('ALTER DATABASE %I OWNER TO sw_migrator', current_database());
+        END $$",
+    )
+    .execute(pool)
+    .await?;
+    login(pool, "sw_migrator").await
+}
+
 async fn login(pool: &PgPool, role: &str) -> sqlx::Result<PgPool> {
     let seed = std::env::var("STACKWATCH_TEST_ROLE_PASSWORD")
         .expect("set STACKWATCH_TEST_ROLE_PASSWORD when bootstrapping the disposable database");
@@ -315,7 +448,10 @@ async fn login(pool: &PgPool, role: &str) -> sqlx::Result<PgPool> {
         .clone()
         .username(role)
         .password(&format!("{seed}-{role}"));
-    let runtime = PgPoolOptions::new().connect_with(options).await?;
+    let runtime = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await?;
     let identity: (String, String) =
         sqlx::query_as("SELECT session_user::text, current_user::text")
             .fetch_one(&runtime)

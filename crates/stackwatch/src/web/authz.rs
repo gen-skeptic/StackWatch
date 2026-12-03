@@ -24,9 +24,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 
 use super::errors::{self, AppError};
 
-/// Placeholder until the schemas (SW-020) define the real user ID type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct UserId(pub u64);
+pub use crate::database::tenant::UserId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Principal(Identity);
@@ -122,14 +120,15 @@ mod tests {
 
     #[test]
     fn must_own_hides_other_peoples_resources() {
-        let me = UserId(1);
+        let me = UserId(uuid::Uuid::from_u128(1));
+        let other = UserId(uuid::Uuid::from_u128(2));
         assert_eq!(Principal::test_user(me).must_own(me), Ok(me));
         assert_eq!(
-            Principal::test_user(me).must_own(UserId(2)),
+            Principal::test_user(me).must_own(other),
             Err(AppError::NotFound)
         );
         assert_eq!(
-            Principal::test_admin(me).must_own(UserId(2)),
+            Principal::test_admin(me).must_own(other),
             Err(AppError::NotFound)
         );
         assert_eq!(

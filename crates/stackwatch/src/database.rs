@@ -1,4 +1,4 @@
-//! Migration Job and the serving roles' read-only schema probe.
+//! Migrations, schema readiness and tenant-scoped data access.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -9,6 +9,8 @@ use sqlx::{Connection, query_scalar};
 use tokio::time::timeout;
 
 use crate::config::DatabaseUrl;
+
+pub mod tenant;
 
 const MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 // Explicit on first creation so all roles see the same ledger regardless of search_path.
