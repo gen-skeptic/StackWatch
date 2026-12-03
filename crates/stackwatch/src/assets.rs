@@ -15,9 +15,10 @@ struct Asset {
 
 const CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 
-// The suffix is the first 16 hex digits of the file's SHA-256. When changing
-// an asset, update its served name and references (including the CSS font URLs).
-pub(crate) const STYLESHEET_FILE: &str = "stackwatch-e419e6d13cf00b51.css";
+// The suffix is the first 16 hex digits of the served bytes' SHA-256.
+// build.rs generates the stylesheet name. Update the served names and
+// references of the checked-in assets (fonts and notices) if they change.
+pub(crate) const STYLESHEET_FILE: &str = env!("STACKWATCH_STYLESHEET_FILE");
 
 macro_rules! asset {
     ($path:expr, $source:literal, $content_type:literal) => {
@@ -30,7 +31,11 @@ macro_rules! asset {
 }
 
 static ASSETS: &[Asset] = &[
-    asset!(STYLESHEET_FILE, "stackwatch.css", "text/css; charset=utf-8"),
+    Asset {
+        path: STYLESHEET_FILE,
+        content_type: "text/css; charset=utf-8",
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/stackwatch.css")),
+    },
     asset!(
         "THIRD-PARTY-NOTICES-af6a488de1494c37.txt",
         "THIRD-PARTY-NOTICES.txt",
@@ -124,12 +129,20 @@ mod tests {
 
     #[test]
     fn device_light_and_explicit_latte_have_the_same_declarations() {
-        let mut device_light =
+        let device_light =
             declarations("@media (prefers-color-scheme: light) {\n  :root:not([data-theme]) {");
-        let mut latte = declarations("[data-theme=\"latte\"] {");
-        device_light.sort_unstable();
-        latte.sort_unstable();
+        let latte = declarations("[data-theme=\"latte\"] {");
         assert_eq!(device_light, latte);
+    }
+
+    #[test]
+    fn approved_latte_foreground_and_caution_tokens_are_present() {
+        let latte = declarations("[data-theme=\"latte\"] {");
+        assert!(latte.contains(&("--on-accent", "#ffffff")));
+        assert!(latte.contains(&("--caution", "#df8e1d")));
+
+        let mocha = declarations("[data-theme=\"mocha\"] {");
+        assert!(mocha.contains(&("--caution", "#f9e2af")));
     }
 
     fn channel(c: u8) -> f64 {

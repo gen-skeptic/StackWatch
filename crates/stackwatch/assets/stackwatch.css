@@ -34,31 +34,7 @@
   --field-border: var(--quiet);
 }
 
-/* "Match my device": use the same Latte tokens when the device prefers light. */
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    color-scheme: light;
-    --ink: #eff1f5;
-    --ink-soft: #e6e9ef;
-    --surface: #dce0e8;
-    --surface-strong: #ccd0da;
-    --surface-hover: #bcc0cc;
-    --on-accent: #ffffff; /* decision D23: Latte filled buttons need white (4.91:1 on blue) */
-    --text: #4c4f69;
-    --muted: #5c5f77;
-    --quiet: #7c7f93;
-    --rule: #bcc0cc;
-    --rule-soft: #ccd0da;
-    --blue: #1e66f5;
-    --mint: #40a02b;
-    --lavender: #8839ef;
-    --peach: #fe640b;
-    --danger: #d20f39;
-    --caution: #df8e1d;
-    --field-border: var(--muted); /* --quiet is 2.99:1 on --surface in Latte */
-  }
-}
-
+/* build.rs reuses this block for devices that prefer light and have no explicit theme. */
 [data-theme="latte"] {
   color-scheme: light;
   --ink: #eff1f5;
@@ -66,7 +42,7 @@
   --surface: #dce0e8;
   --surface-strong: #ccd0da;
   --surface-hover: #bcc0cc;
-  --on-accent: #ffffff;
+  --on-accent: #ffffff; /* D23: 4.91:1 on blue */
   --text: #4c4f69;
   --muted: #5c5f77;
   --quiet: #7c7f93;
@@ -78,7 +54,7 @@
   --peach: #fe640b;
   --danger: #d20f39;
   --caution: #df8e1d; /* 2.31:1 on --ink: outline only, never the only signal */
-  --field-border: var(--muted);
+  --field-border: var(--muted); /* --quiet is 2.99:1 on --surface in Latte */
 }
 
 :root {

@@ -207,10 +207,12 @@ mod tests {
 
     #[test]
     fn explicit_theme_sets_data_theme() {
-        let mut layout = Layout::public("t", "/");
-        layout.theme = Some(Theme::Mocha);
-        let html = Landing { layout }.render().unwrap();
-        assert!(html.contains(r#"<html lang="en" data-theme="mocha">"#));
+        for (theme, value) in [(Theme::Mocha, "mocha"), (Theme::Latte, "latte")] {
+            let mut layout = Layout::public("t", "/");
+            layout.theme = Some(theme);
+            let html = Landing { layout }.render().unwrap();
+            assert!(html.contains(&format!(r#"<html lang="en" data-theme="{value}">"#)));
+        }
     }
 
     #[test]
