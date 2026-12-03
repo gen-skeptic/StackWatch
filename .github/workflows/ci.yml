@@ -94,6 +94,12 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    # Tool pins (R1b): each release binary is checked against a pinned SHA-256
+    # and verified with `gh attestation verify` against the upstream repository.
+    # Cooldown rule: do not pin a new tool or action version until it has been
+    # published for at least 7 days; record the release date in the pull request.
+    # cargo-deny stays checksum-only (its releases carry no attestation; the
+    # residual risk is accepted).
     env:
       ACTIONLINT_VERSION: "1.7.12"
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
@@ -106,19 +112,25 @@ jobs:
       - name: Every job is in the ci-gate needs list
         run: bash .github/scripts/check-gate-needs.sh
       - name: actionlint
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum --check -
+          gh attestation verify actionlint.tar.gz --repo rhysd/actionlint
           tar -xzf actionlint.tar.gz actionlint
           ./actionlint -color
       - name: hadolint
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o hadolint \
             "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
           echo "${HADOLINT_SHA256}  hadolint" | sha256sum --check -
+          gh attestation verify hadolint --repo hadolint/hadolint
           chmod +x hadolint
           ./hadolint --version
           mapfile -t files < <(find . -path ./target -prune -o \( -name 'Dockerfile' -o -name 'Dockerfile.*' -o -name '*.Dockerfile' \) -type f -print)
@@ -127,11 +139,63 @@ jobs:
             exit 0
           fi
           ./hadolint "${files[@]}"
+  # D39: full-SHA pins for every action, checked two ways (this script and
+  # zizmor's unpinned-uses audit), on top of the repository's own setting.
+  pin-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/check-pinned-actions.sh
+  # Static analysis of the workflows themselves (SW-004).
+  zizmor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.33.1"
+          advanced-security: false
+          annotations: true
+  # CodeQL: workflows (`actions`) and Rust. Results go to code scanning.
+  codeql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        if: matrix.language == 'rust'
+        run: rustup show active-toolchain
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
   # One required check (D38). Every job above must be listed in `needs`.
   # A skipped or cancelled job counts as a failure.
   ci-gate:
     if: always()
-    needs: [fmt, clippy, test, deny, lint]
+    needs: [fmt, clippy, test, deny, lint, pin-check, zizmor, codeql]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
