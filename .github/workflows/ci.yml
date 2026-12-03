@@ -1,0 +1,149 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Daily, so new advisories and the D18 expiry surface without a push.
+  # Scheduled runs use the default branch only and need no secrets.
+  schedule:
+    - cron: "17 5 * * *"
+permissions: {}
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain
+      - run: cargo fmt --all --check
+  clippy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain
+      - run: cargo test --locked --workspace
+  deny:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain
+      # F2: the D18 exception expires on 2027-03-01 (review task E19).
+      - name: D18 exception expiry
+        run: |
+          if [ "$(date -u +%F)" '>' "2027-02-28" ] && grep -Eq '^[[:space:]]*\{[[:space:]]*id[[:space:]]*=[[:space:]]*"RUSTSEC-2023-0071"' deny.toml; then
+            echo "::error file=deny.toml::The RUSTSEC-2023-0071 exception (D18) reached its review date, 2027-03-01. Erich decides on extension (task E19); remove the entry or record a new date."
+            exit 1
+          fi
+          echo "D18 exception is within its review date."
+      # Advisories, licenses, bans and sources, from deny.toml (SW-003). The
+      # release binary is checked against a pinned SHA-256 (from the release).
+      - name: cargo-deny
+        env:
+          DENY_VERSION: "0.22.2"
+          DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          set -euo pipefail
+          archive="cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$archive" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${DENY_VERSION}/${archive}"
+          echo "${DENY_SHA256}  ${archive}" | sha256sum --check -
+          tar -xzf "$archive" --strip-components=1 --wildcards '*/cargo-deny'
+          ./cargo-deny --version
+          ./cargo-deny --all-features --locked check advisories licenses bans sources
+  # Image and workflow lint (SW-003). hadolint runs on every Dockerfile in the
+  # repository; there is none yet, so that step reports and passes (the binary
+  # is still downloaded, verified and run with --version). The release
+  # binaries below are checked against pinned SHA-256 sums.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      HADOLINT_VERSION: "2.15.1"
+      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job is in the ci-gate needs list
+        run: bash .github/scripts/check-gate-needs.sh
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum --check -
+          tar -xzf actionlint.tar.gz actionlint
+          ./actionlint -color
+      - name: hadolint
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o hadolint \
+            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "${HADOLINT_SHA256}  hadolint" | sha256sum --check -
+          chmod +x hadolint
+          ./hadolint --version
+          mapfile -t files < <(find . -path ./target -prune -o \( -name 'Dockerfile' -o -name 'Dockerfile.*' -o -name '*.Dockerfile' \) -type f -print)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No Dockerfile in the repository yet; nothing to lint."
+            exit 0
+          fi
+          ./hadolint "${files[@]}"
+  # One required check (D38). Every job above must be listed in `needs`.
+  # A skipped or cancelled job counts as a failure.
+  ci-gate:
+    if: always()
+    needs: [fmt, clippy, test, deny, lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job to succeed
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          # Positive assertion: at least one job, and every one succeeded.
+          # A jq error or an empty list fails the gate.
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null \
+            || { echo "::error::At least one job did not succeed."; exit 1; }

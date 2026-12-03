@@ -1,0 +1,58 @@
+# cargo-deny policy for Stack Watch (SW-003). Run in CI as the `deny` job.
+# Reference: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+targets = ["x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu"]
+
+[advisories]
+# Any advisory (vulnerability, unmaintained, unsound, yanked) fails the job
+# unless it is listed below with a reason and a review date.
+yanked = "deny"
+unmaintained = "all"
+ignore = [
+  # D18 (docs/architecture.md): RUSTSEC-2023-0071, Marvin Attack, a timing
+  # side channel in the `rsa` crate. Accepted until 2027-03-01. `openidconnect`
+  # 4.1.0 pulls in `rsa` 0.9; the advisory concerns signing and decrypting with
+  # private keys, and Stack Watch only verifies signatures with public keys.
+  # Review date: 2027-03-01 (task E19). Watch for an `openidconnect` release on
+  # `rsa` 0.10, then remove this entry. Extending the date is Erich's decision.
+  { id = "RUSTSEC-2023-0071", reason = "D18: accepted until 2027-03-01; openidconnect verifies only, never signs or decrypts" },
+]
+
+[licenses]
+# Allow-list. Adding a license is a reviewed change to this file.
+confidence-threshold = 0.9
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "CC0-1.0",
+  "MPL-2.0",
+]
+
+[bans]
+# F1: scope the D18 advisory exception to how `rsa` is used. Only
+# `openidconnect` (verify-only) may depend on it; a direct dependency fails.
+# F3: unmaintained or unsound YAML crates are on the radar Hold list
+# (docs/architecture.md; research note 06, security and privacy).
+deny = [
+  { crate = "rsa", wrappers = ["openidconnect"], reason = "D18: verify-only use via openidconnect; no direct use" },
+  { crate = "serde_yaml", reason = "Hold: deprecated and archived, RUSTSEC-2018-0005; research note 06 and the radar Hold" },
+  { crate = "yaml-rust", reason = "Hold: unmaintained, RUSTSEC-2024-0320; research note 06 and the radar Hold" },
+  { crate = "serde_yml", reason = "Hold: unsound and unmaintained, RUSTSEC-2025-0068; research note 06 and the radar Hold" },
+]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
