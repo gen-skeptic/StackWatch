@@ -104,11 +104,15 @@ mod tests {
         let (first, second) = tokio::join!(schema_ready(&probe_pool), schema_ready(&probe_pool));
         assert!(!first && !second);
 
-        // The ledger is still locked. Another statement can use a released connection.
-        let result = query_scalar::<_, i32>("SELECT 1")
-            .fetch_one(&probe_pool)
-            .await?;
-        assert_eq!(result, 1);
+        // Hold both connections while the ledger is still locked. Neither probe can occupy one.
+        let mut connections = [probe_pool.acquire().await?, probe_pool.acquire().await?];
+        for connection in &mut connections {
+            let result = query_scalar::<_, i32>("SELECT 1")
+                .fetch_one(&mut **connection)
+                .await?;
+            assert_eq!(result, 1);
+        }
+        drop(connections);
         lock.rollback().await?;
         assert!(schema_ready(&probe_pool).await);
         Ok(())
