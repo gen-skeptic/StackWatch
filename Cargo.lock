@@ -1625,6 +1625,7 @@ dependencies = [
  "clap",
  "futures-util",
  "serde_json",
+ "sha2",
  "sqlx",
  "time",
  "tokio",
