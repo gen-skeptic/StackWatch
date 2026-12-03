@@ -40,7 +40,7 @@ People will sign up with Google, GitHub or Microsoft Entra ID. StackWatch will h
 
 ## >_ Status
 
-StackWatch is in early development. This repository holds the toolchain setup; the application code hasn't been written yet. This section will change as features land, and it will only describe what actually works. The research notes behind the design are in [docs/README.md](docs/README.md).
+StackWatch is in early development. This repository holds the toolchain setup, the CI gates and an application skeleton: one binary with `serve`, `worker` and `agents` roles that start, serve one placeholder route and stop on a signal. There are no product features yet. This section will change as features land, and it will only describe what actually works. The research notes behind the design are in [docs/README.md](docs/README.md).
 
 ## >_ Develop
 
@@ -49,7 +49,7 @@ StackWatch is written in Rust. The compiler version is pinned in [`rust-toolchai
 - **With rustup:** run `rustup toolchain install` in the repository. It installs Rust 1.100.1 with `rustfmt`, `clippy` and the `x86_64-unknown-linux-musl` target.
 - **With mise:** run `mise install` in the repository.
 
-Build and test steps will be added here with the first code.
+Build and test with `cargo test --locked --workspace`. Run a role with `cargo run -- serve`, `worker` or `agents`; each reads its settings from environment variables, listed in [docs/runbook/configuration.md](docs/runbook/configuration.md).
 
 ## >_ License
 
