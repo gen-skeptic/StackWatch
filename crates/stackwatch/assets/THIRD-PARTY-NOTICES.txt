@@ -14,9 +14,10 @@ JetBrains Mono (fonts/jetbrains-mono-*.woff2): Copyright 2020 The JetBrains
 Mono Project Authors.
 
 Both are licensed under the SIL Open Font License, Version 1.1. The full text
-is in fonts/OFL-manrope.txt and fonts/OFL-jetbrains-mono.txt. The files are
-the variable woff2 builds (latin and latin-ext) from Fontsource 5.2.6. No
-Reserved Font Name is declared. The fonts are not sold on their own.
+is served at /static/fonts/OFL-manrope-d6a309fcfb963d32.txt and
+/static/fonts/OFL-jetbrains-mono-bb1c26eb6fe1839e.txt. The fonts are the
+variable woff2 builds (latin and latin-ext) from Fontsource 5.2.6. No Reserved
+Font Name is declared. The fonts are not sold on their own.
 
 Catppuccin palette values
 -------------------------

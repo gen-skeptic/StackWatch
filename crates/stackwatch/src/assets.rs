@@ -17,7 +17,7 @@ const CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 
 // The suffix is the first 16 hex digits of the file's SHA-256. When changing
 // an asset, update its served name and references (including the CSS font URLs).
-pub(crate) const STYLESHEET_FILE: &str = "stackwatch-57f738c30623ed47.css";
+pub(crate) const STYLESHEET_FILE: &str = "stackwatch-c515ed28e1ef8360.css";
 
 macro_rules! asset {
     ($path:expr, $source:literal, $content_type:literal) => {
@@ -32,7 +32,7 @@ macro_rules! asset {
 static ASSETS: &[Asset] = &[
     asset!(STYLESHEET_FILE, "stackwatch.css", "text/css; charset=utf-8"),
     asset!(
-        "THIRD-PARTY-NOTICES-e97c6fb7ef4909e4.txt",
+        "THIRD-PARTY-NOTICES-af6a488de1494c37.txt",
         "THIRD-PARTY-NOTICES.txt",
         "text/plain; charset=utf-8"
     ),
@@ -223,6 +223,23 @@ mod tests {
             assert_eq!(headers[header::CONTENT_TYPE], "text/plain; charset=utf-8");
             assert_eq!(headers[header::CACHE_CONTROL], CACHE_CONTROL);
             assert!(String::from_utf8(body).unwrap().contains("Authors"));
+        }
+    }
+
+    #[test]
+    fn licence_references_use_the_served_asset_names() {
+        let notices = ASSETS
+            .iter()
+            .find(|asset| asset.path.starts_with("THIRD-PARTY-NOTICES-"))
+            .unwrap();
+        assert!(css().contains(&format!("/static/{}", notices.path)));
+
+        let body = std::str::from_utf8(notices.body).unwrap();
+        for licence in ASSETS
+            .iter()
+            .filter(|asset| asset.path.starts_with("fonts/OFL-"))
+        {
+            assert!(body.contains(&format!("/static/{}", licence.path)));
         }
     }
 
