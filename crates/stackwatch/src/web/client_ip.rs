@@ -43,14 +43,17 @@ impl Cidr {
             Some((a, p)) => (a, Some(p)),
             None => (input, None),
         };
-        let addr: IpAddr = addr.parse().map_err(|_| "is not an IP address or range")?;
-        let addr = addr.to_canonical();
+        let configured_addr: IpAddr = addr.parse().map_err(|_| "is not an IP address or range")?;
+        let addr = configured_addr.to_canonical();
+        let is_mapped = configured_addr.is_ipv6() && addr.is_ipv4();
         let max = if addr.is_ipv4() { 32 } else { 128 };
         let prefix = match prefix {
             None => max,
             Some(p) => p
                 .parse::<u8>()
                 .ok()
+                // A mapped IPv6 prefix starts with the 96-bit IPv4-mapped prefix.
+                .map(|p| if is_mapped && p >= 96 { p - 96 } else { p })
                 .filter(|p| *p <= max)
                 .ok_or("has an invalid prefix length")?,
         };
@@ -311,6 +314,22 @@ mod tests {
         ] {
             assert!(Cidr::parse(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn ipv4_mapped_cidr_prefixes_match_the_equivalent_ipv4_range() {
+        let subnet = Cidr::parse("::ffff:192.0.2.0/120").unwrap();
+        assert_eq!(subnet, Cidr::parse("192.0.2.0/24").unwrap());
+        assert!(subnet.contains(ip("::ffff:192.0.2.255")));
+        assert!(!subnet.contains(ip("192.0.3.0")));
+
+        let host = Cidr::parse("::ffff:192.0.2.5/128").unwrap();
+        assert!(host.contains(ip("192.0.2.5")));
+        assert!(!host.contains(ip("192.0.2.6")));
+        assert_eq!(host, Cidr::parse("::ffff:192.0.2.5/32").unwrap());
+
+        assert!(Cidr::parse("::ffff:192.0.2.0/95").is_err());
+        assert!(Cidr::parse("::ffff:192.0.2.0/129").is_err());
     }
 
     #[test]

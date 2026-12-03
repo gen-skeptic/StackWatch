@@ -26,6 +26,8 @@ Later stories add their names here in the same pull request that reads them.
 - The extractor falls back to the peer address if the header is missing, all addresses are trusted, a header value cannot be read as text, or the scan encounters an invalid IP before finding the first untrusted address. Visitors then share the proxy's bucket.
 - `X-Real-IP` and `Forwarded` are never read.
 
+IPv4-mapped IPv6 peers and proxy ranges are matched as IPv4. For example, `::ffff:192.0.2.0/120` matches the same addresses as `192.0.2.0/24`.
+
 DevOps: list exactly the proxy hops between the visitor and the pod (the Newt connector pods and, if the SW-005 deployment check shows Pangolin's own address in the header, that address). Do not list a wide range such as `0.0.0.0/0`. Leave it empty until the SW-005 deployment check confirms the hops and verifies that the proxy chain sets or appends the observed client address.
 
 ## >_ Internal listener
