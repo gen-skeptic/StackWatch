@@ -7,14 +7,14 @@ Written 2026-12-02 for P09 step 9 (plan the sprints) by DIO's software engineeri
 ## >_ Summary
 
 - **Ten sprints of two weeks each**, starting the day this plan is accepted. At the likely estimate the build ends in sprint 10, about 20 weeks later. The 112 hours of contingency that remain are held outside the sprints as two reserve sprints (11 and 12), so the planning figure ends about week 24.
-- **Sprint 1 is phase 0** (33 hours): the SHA-256 smoke run first, then the lab checks and the cluster checks. Phase 1 (MVP on staging) takes sprints 2 to 7. Phase 2 takes sprints 8 and 9. Sprint 10 is launch preparation.
+- **Sprint 1 is phase 0** (33 hours): the SHA-256 smoke run first, then the phase 0 checks at deployment verification (no lab) and the cluster checks. Phase 1 (MVP on staging) takes sprints 2 to 7. Phase 2 takes sprints 8 and 9. Sprint 10 is launch preparation.
 - **The stories add up to 645 likely hours**, the architecture's table: 586 hours of work packages plus 59 hours of coordination (WP18). A further 17 hours of fixes that the architecture absorbed into contingency are shown separately, so the load of the busiest sprints is 81 and 85 hours.
 - **Erich is the critical path.** Every pull request waits for his code-owner review (N6: two fixed windows a week). We plan about 10 pull requests a sprint so four windows can clear them.
 - **Erich's tasks**, with CEO decisions where marked (DNS records, hostnames, vendor choices, risk acceptances, approvals) are listed by sprint below. Four values are still to come from him: the D46 spend limit, the N1 staging hostname, the N2 Agents hostname and the D33 backup store names. Each is placed at the sprint that needs it and blocks nothing earlier.
 
 ## >_ How we plan
 
-**Sprint length: two weeks (ten working days).** One week is too short: a story needs a build, a code review (P09 step 11), testing (step 12) and then Erich's review, and Erich reviews twice a week, so a one-week sprint holds two windows and one miss costs half the sprint. Four weeks hides slipping for too long, and the first sprints hold lab results that change the plan. Two weeks gives four review windows and a demo, and it lets us re-plan after each phase 0 and phase 1 surprise.
+**Sprint length: two weeks (ten working days).** One week is too short: a story needs a build, a code review (P09 step 11), testing (step 12) and then Erich's review, and Erich reviews twice a week, so a one-week sprint holds two windows and one miss costs half the sprint. Four weeks hides slipping for too long, and the first sprints hold deployment checks that change the plan. Two weeks gives four review windows and a demo, and it lets us re-plan after each phase 0 and phase 1 surprise.
 
 **Capacity: 85 build-team hours a sprint.** The hour is the architecture's: one hour of build-team effort to produce, test, document and peer-review the work, by an AI agent or a person, excluding Erich's own time. We have no velocity history yet (the knowledge folder for this role holds none), so 85 is a planning figure, not a measurement. We derived it from the review flow rather than from team size: the architecture expects 70 to 90 pull requests over the build, and 645 hours over about 80 pull requests is about 8 hours a story. Four review windows can clear about 10 to 12 such pull requests a sprint, which is about 85 hours. We re-baseline after sprint 2 and again after sprint 4, using hours delivered, and change the plan if the figure moves by more than 15%.
 
@@ -22,7 +22,7 @@ Written 2026-12-02 for P09 step 9 (plan the sprints) by DIO's software engineeri
 
 **Review windows (N6).** Two fixed windows a week, proposed for Tuesday and Friday, 45 to 60 minutes each. Erich confirms the days in sprint 1. A pull request goes to a window only if it reached "ready for owner" at least 24 hours before it, which means the code review (step 11), testing (step 12) and any flagged gates are recorded. The fourth window of each sprint is also the sprint demo (step 15), run by the client success manager with the software engineering lead, and the sprint report (done, risks, debt). The day after it is the retrospective and the next sprint's planning. A story that misses the last cutoff rolls to the next sprint; we don't merge around the window.
 
-**Hours and contingency.** Sprint totals use the architecture's likely hours. Contingency is not scheduled. When a story overruns, the owner role records a contingency draw on its task card (story, hours, reason), and we report draws in each sprint report. Reserve sprints 11 and 12 hold what the draws need. The architecture says the lab tests and Rust and Authentik being new to DIO are the main reasons to expect draws.
+**Hours and contingency.** Sprint totals use the architecture's likely hours. Contingency is not scheduled. When a story overruns, the owner role records a contingency draw on its task card (story, hours, reason), and we report draws in each sprint report. Reserve sprints 11 and 12 hold what the draws need. The architecture says the deployment checks and Rust and Authentik being new to DIO are the main reasons to expect draws.
 
 ## >_ Roles in this plan
 
@@ -65,7 +65,7 @@ Owner roles are DIO agent roles: platform and DevOps engineer, back-end and API 
 
 | Phase | Sprints | Exit (from the architecture) | Stories that prove it |
 | --- | --- | --- | --- |
-| 0. Foundations | 1 | SHA-256 smoke run green or the D36 exit rule triggered; network policy enforcement proven; login host resolves to its public address; egress IP audit done; forwarded headers, path rules and logout variant tested; admin MFA lab result known; monitoring and log store confirmed | SW-001, SW-005 to SW-009 |
+| 0. Foundations | 1 | SHA-256 smoke run green or the D36 exit rule triggered; network policy enforcement proven; login host resolves to its public address; egress IP audit done; forwarded headers, path rules and logout variant tested; admin MFA result known at deployment verification; monitoring and log store confirmed | SW-001, SW-005 to SW-009 |
 | 1. MVP on staging | 2 to 7 | Sign in, build and re-import a stack, get correct findings and link-only alerts, delete the account, on staging; operator alerts reach Erich and the dead-man's switch works; rollback test and restore drill pass | SW-032 to SW-035, SW-041, SW-048 to SW-060, SW-062, SW-065, SW-066 |
 | 2. Complete v1 | 8 and 9 | All v1 scope on staging with the test suite green | SW-070 to SW-079 |
 | 3. Launch | 10 | Attorney-reviewed policy and terms; P42 approvals; Erich's production approval; DNS records live | SW-080 to SW-082, then P09 steps 14 and 18 and P10 |
@@ -119,7 +119,7 @@ That leaves **112 hours** (17% of the likely total) unscheduled: reserve sprints
 
 ## >_ Sprint 1: phase 0, foundations
 
-**Goal.** Prove the pipeline and the unknowns before building on them: the SHA-256 smoke run, the identity and cluster lab results, and the phase 0 exit.
+**Goal.** Prove the pipeline and the unknowns before building on them: the SHA-256 smoke run, the identity and cluster deployment checks, and the phase 0 exit.
 
 **Dates (indicative).** Thu 2026-12-03 to Wed 2026-12-16. **Hours.** 30 work package hours plus 3 coordination = 33 of 85. **Stories.** 9.
 
@@ -129,19 +129,19 @@ That leaves **112 hours** (17% of the likely total) unscheduled: reserve sprints
 | SW-002 | WP0 | Minimal Cargo workspace, fmt, clippy and test workflows, one `ci-gate` aggregate job | 4 | Platform and DevOps engineer | `ci-gate` fails when any job fails | - |
 | SW-003 | WP0 | cargo-deny with the RUSTSEC-2023-0071 exception (review date 2027-03-01); image and workflow lint | 3 | Platform and DevOps engineer | deny gate red on a planted advisory, green with the exception | 14 |
 | SW-004 | WP0 | zizmor, CodeQL, full-SHA pinning check (D39) | 3 | Platform and DevOps engineer | unpinned action fails CI | 14 |
-| SW-005 | WP2 | Lab: Pangolin forwarded headers and path normalisation against a lab Authentik instance | 4 | Platform and DevOps engineer | Phase 0 exit: forwarded headers, path rules | - |
-| SW-006 | WP2 | Lab: admin MFA (group-scoped WebAuthn, claim checks) and logout with `client_id` | 3 | Platform and DevOps engineer | Phase 0 exit: admin MFA result, logout variant | 14 |
-| SW-007 | WP2 | Lab: orphan-check token scope, generated usernames, no upstream email stored, which API field carries `sub` | 3 | Platform and DevOps engineer | N3 is decided (a); Erich re-decides only if this shows the token can't be scoped; result in the runbook | 14 |
-| SW-008 | WP14 | Cluster checks: policy enforcement in a scratch namespace, Newt labels, prerequisites inventory (operator, cert-manager, Prometheus, Alertmanager, log store) | 3 | Platform and DevOps engineer | Phase 0 exit: enforcement proven, monitoring and log store confirmed | - |
-| SW-009 | WP14 | Login host resolves to its public address from pods; address pinned; egress IP audit written up | 3 | Platform and DevOps engineer | Phase 0 exit: pinned address, egress IP audit | 14 |
+| SW-005 | WP2 | Deployment check: Pangolin forwarded headers and path normalisation on the actual Authentik deployment | 4 | Platform and DevOps engineer | Phase 0 exit: forwarded headers, path rules | - |
+| SW-006 | WP2 | Deployment check: admin MFA (group-scoped WebAuthn, claim checks) and logout with `client_id` | 3 | Platform and DevOps engineer | Phase 0 exit: admin MFA result, logout variant | 14 |
+| SW-007 | WP2 | Deployment check: orphan-check token scope, generated usernames, no upstream email stored, which API field carries `sub` | 3 | Platform and DevOps engineer | N3 is decided (a); Erich re-decides only if this shows the token can't be scoped; result in the runbook | 14 |
+| SW-008 | WP14 | Deployment check: cluster policy enforcement in a scratch namespace, Newt labels, prerequisites inventory (operator, cert-manager, Prometheus, Alertmanager, log store) | 3 | Platform and DevOps engineer | Phase 0 exit: enforcement proven, monitoring and log store confirmed | - |
+| SW-009 | WP14 | Deployment check: login host resolves to its public address from pods; address pinned; egress IP audit written up | 3 | Platform and DevOps engineer | Phase 0 exit: pinned address, egress IP audit | 14 |
 
-**Dependencies.** SW-001 runs first, on day 1. SW-002 to SW-004 wait for SW-001's result (a red smoke run changes them). SW-005 to SW-009 need the DNS record for the login host (Erich task E1) and lab access (E4). SW-008 reports whether the cluster already has the operator, cert-manager, Prometheus with Alertmanager and a log store; if not, WP14 grows by 8 to 16 hours (operator) or 12 to 24 hours (monitoring and logs), and we replan sprint 2 on day 10.
+**Dependencies.** SW-001 runs first, on day 1. SW-002 to SW-004 wait for SW-001's result (a red smoke run changes them). SW-005 to SW-009 run at deployment verification: Erich's infrastructure agent runs them against the actual deployment from our deployment handoff, with the site deactivated while repairs are made. They need the DNS record for the login host (Erich task E1) and the handoff with its access (E4). SW-008 reports whether the cluster already has the operator, cert-manager, Prometheus with Alertmanager and a log store; if not, WP14 grows by 8 to 16 hours (operator) or 12 to 24 hours (monitoring and logs), and we replan sprint 2 on day 10.
 
 **The D36 exit rule.** If the workarounds SW-001 finds would cost more than about 8 hours in total, work on the pipeline stops and Erich decides on option (c), a SHA-1 repository. SW-002 to SW-004 and everything after wait for his answer.
 
-**Pull-forward.** Sprint 1 carries 52 hours less than capacity on purpose, because lab results and the cluster's state can move the plan. If SW-001 is green by day 3, the back-end and API engineer may start SW-010 and SW-011 (13 hours) in sprint 1; they come out of sprint 2.
+**Pull-forward.** Sprint 1 carries 52 hours less than capacity on purpose, because deployment check results and the cluster's state can move the plan. If SW-001 is green by day 3, the back-end and API engineer may start SW-010 and SW-011 (13 hours) in sprint 1; they come out of sprint 2.
 
-**Exit criteria.** The phase 0 exit in the table above, with a short written result for each lab check in the runbook, the D36 decision recorded, and a go or replan call for sprint 2.
+**Exit criteria.** The phase 0 exit in the table above, with a short written result for each deployment check in the runbook, the D36 decision recorded, and a go or replan call for sprint 2.
 
 **Erich's review windows.** Four. Expected queue: nine pull requests, mostly workflows, scripts and runbook text. Window 4 is the demo and the phase 0 exit review.
 
@@ -158,17 +158,17 @@ That leaves **112 hours** (17% of the likely total) unscheduled: reserve sprints
 | SW-012 | WP1 | Rate-limit key extractor, `/healthz`, `/metrics` on the internal port | 5 | Back-end and API engineer | key extractor unit tests for forwarded headers | - |
 | SW-013 | WP1 | `migrate` subcommand with `set_ignore_missing(true)`, `/readyz` schema-at-least check, `#[sqlx::test]` harness | 5 | Back-end and API engineer | readiness fails on an older schema, passes on a newer one | - |
 | SW-014 | WP1 | Structured JSON logs with no tokens, cookies, addresses or paste content | 4 | Back-end and API engineer | no raw paste text in logs | 14 |
-| SW-015 | WP14 | `stackwatch` and `stackwatch-identity` namespaces, restricted Pod Security, default-deny, ingress rules | 5 | Platform and DevOps engineer | enforcement test from SW-008 repeated on the real policies | 14 |
-| SW-016 | WP14 | App database (CloudNativePG, one instance), role secrets, dedicated Newt connector and the web route | 4 | Platform and DevOps engineer | database accepts only its own role secrets; a pod outside the namespace cannot reach it | - |
-| SW-017 | WP14 | SOPS with one age key per namespace; private GitOps repository skeleton | 3 | Platform and DevOps engineer | secrets decrypt in cluster only | 14 |
-| SW-018 | WP14 | Three Deployment skeletons with probes, resources and ports | 2 | Platform and DevOps engineer | manifests render with non-root, read-only root, no service-account token (CI render check); in-cluster proof in sprint 3 with SW-022 and SW-023 | - |
-| SW-019 | WP2 | Authentik deploy in its own namespace with its own database, secret key and blueprint skeleton | 9 | Platform and DevOps engineer | instance healthy; admin interface not on the public path | 14 |
+| SW-015 | WP14 | Deployment handoff section: `stackwatch` and `stackwatch-identity` namespaces, restricted Pod Security, default-deny, ingress rules | 5 | Platform and DevOps engineer | enforcement test from SW-008 repeated on the real policies | 14 |
+| SW-016 | WP14 | Deployment handoff section: app database (CloudNativePG, one instance), role secrets, dedicated Newt connector and the web route | 4 | Platform and DevOps engineer | database accepts only its own role secrets; a pod outside the namespace cannot reach it | - |
+| SW-017 | WP14 | Deployment handoff section: SOPS with one age key per namespace; private GitOps repository skeleton | 3 | Platform and DevOps engineer | secrets decrypt in cluster only | 14 |
+| SW-018 | WP14 | Deployment handoff section: three Deployment specs with probes, resources and ports | 2 | Platform and DevOps engineer | handoff states non-root, read-only root and no service-account token; Erich's infrastructure agent checks them in the cluster at deployment verification (in-cluster proof with SW-022 and SW-023) | - |
+| SW-019 | WP2 | Deployment handoff section: Authentik deploy in its own namespace with its own database, secret key and blueprint skeleton | 9 | Platform and DevOps engineer | instance healthy; admin interface not on the public path | 14 |
 | SW-020 | WP5 | Schemas (`app`, `catalog`, `ops`, `sessions`, `agents`), roles, `TEMP` revoked, migration baseline | 9 | Back-end and API engineer | no application role can create a temporary table | 14 |
 | SW-021 | WP4 | Stylesheet additions, fonts, base layout, navigation (no Dautel mark) | 9 | Full-stack developer | fonts load from the app; no third-party request | 13 |
 
 **Dependencies.** Phase 0 exit. SW-016 needs SW-015; SW-019 needs SW-015 and the login host route; SW-013 and SW-020 need the database from SW-016 (until then use CI's service container).
 
-**Exit criteria.** The three roles start from one binary against a database in CI; both namespaces enforce default-deny and the Deployment manifests render with the restricted settings (the in-cluster proof waits for sprint 3's image path); the identity instance is up with its admin interface off the public path; the schemas and roles exist; the stylesheet and layout render in Mocha.
+**Exit criteria.** The three roles start from one binary against a database in CI; the deployment handoff sets default-deny in both namespaces and the Deployment specs use the restricted settings (checked at deployment verification; the in-cluster proof waits for sprint 3's image path); the identity instance is up with its admin interface off the public path; the schemas and roles exist; the stylesheet and layout render in Mocha.
 
 **Review windows.** Four, with the holiday risk (R9).
 
@@ -332,7 +332,7 @@ These are Erich's tasks, and CEO decisions where marked **CEO part**: DNS record
 | E1 | 1 | Day 2 | Create the DNS record for `login.stackwatch.dautel.io` (D8 is approved) | SW-005, SW-009, then the identity instance |
 | E2 | 1 | Day 3 | Confirm the two weekly review windows (N6) | Every pull request |
 | E3 | 1 | After SW-002 merges | Add `ci-gate` as a required status check on `main`; enable the code scanning, GitHub secret scanning and push protection settings. Recorded settings changes | Merge flow from sprint 2 |
-| E4 | 1 | Day 2 | Grant the platform and DevOps engineer least-privilege access for the lab and the cluster checks | SW-005 to SW-009 |
+| E4 | 1 | Day 2 | Provide the deployment handoff to Erich's infrastructure agent, with least-privilege access to the actual deployment for the phase 0 checks | SW-005 to SW-009 |
 | E5 | 1 | Only if SW-001 trips the exit rule | Decide D36 option (c), a SHA-1 repository | Everything after SW-001 |
 | E6 | 1 | Window 4 | Phase 0 exit review | Sprint 2 |
 | E7 | 2 | Sprint 3, day 1 | Choose the mail provider (D26) and open its account; a privacy item that goes through P42 | SW-060 in sprint 7 |
@@ -363,11 +363,11 @@ Names and numbers marked in bold are the four values still to be supplied by Eri
 | # | Risk | Effect | Mitigation | Owner role |
 | --- | --- | --- | --- | --- |
 | R1 | The SHA-256 smoke run finds a broken step in CI or a bot | Pipeline gaps; sprint 1 pipeline stories stall | Run it first; the D36 exit rule (about 8 hours) sends the decision to Erich | QA and test automation engineer |
-| R2 | A lab check fails (admin MFA, token scope, path normalisation, usernames) | Approve stays out, N3 changes, or the identity design needs rework | Results recorded in sprint 1; each failure has a fallback already in the architecture (D4 stays deferred, N3 option choice); replan on day 10 | Platform and DevOps engineer |
+| R2 | A deployment check fails (admin MFA, token scope, path normalisation, usernames) | Approve stays out, N3 changes, or the identity design needs rework | Results recorded in sprint 1; each failure has a fallback already in the architecture (D4 fallback that Erich decides, N3 option choice); replan on day 10 | Platform and DevOps engineer |
 | R3 | The cluster lacks the CloudNativePG operator, cert-manager, monitoring or a log store | WP14 grows by 8 to 16 hours (operator) or 12 to 24 hours (monitoring and logs) | SW-008 finds out in sprint 1; the draw comes from contingency | Platform and DevOps engineer |
 | R4 | Network policy enforcement is not what we assume | Default-deny gives false comfort | Scratch-namespace test in sprint 1; repeated on the real policies (SW-015) | Platform and DevOps engineer |
 | R5 | The egress IP audit finds services that trust the home address | Compromised pod could reach them | Remove entries or give StackWatch its own egress; the result goes into E15 | Platform and DevOps engineer; Erich (accept) |
-| R6 | A DNS record or hostname arrives late | Lab, login host and staging wait | E1 on day 2, E13 in sprint 3; the plan shows each at the sprint that needs it | Software engineering lead; Erich |
+| R6 | A DNS record or hostname arrives late | Deployment checks, login host and staging wait | E1 on day 2, E13 in sprint 3; the plan shows each at the sprint that needs it | Software engineering lead; Erich |
 | R7 | Review windows slip or queues grow | Stories sit; pull requests age past two days | Two windows a week, small pull requests, a 24-hour cutoff; if the queue holds up the build for more than a week, raise N6 again | Software engineering lead; Erich |
 | R8 | Rust and Authentik are new to DIO | Slower reviews, more rework in sprints 2 and 3 | Strict CI gates from sprint 1; second-engineer review on the first Rust stories; contingency draws reported each sprint | Software engineering lead |
 | R9 | Sprints 2 and 3 run over the holidays | Fewer review windows; reduced availability | Erich names the windows he can keep by day 3 of sprint 1; stories that miss a window roll over, and sprint 4 is the first to be replanned | Software engineering lead; Erich |
@@ -382,7 +382,7 @@ Erich decided D41 as option (b): an agent change rides an automated promotion wh
 1. **Update the architecture.** The "Approve-to-production path (D41)" section, the D41 row in the decisions table, the deferred-items row for Approve, and the statements in the hosting and agent notes that describe two human merges all still describe option (a).
 2. **Update the DIO operating manual through P45.** The decision rights give final deployments to customers to Erich; option (b) removes his separate approval for agent changes. The manual's decision rights and P10 must say that this is a standing approval he has given, what it covers, and what stops it.
 3. **Settle the scope of (b).** We read it as agent changes only, so human-authored changes still go through two merges. Erich or the architect should confirm.
-4. **The other gates still stand.** D4 (admin MFA, once the lab proves it), D45 (the GitHub App) and a security review of the automated path.
+4. **The other gates still stand.** D4 (admin MFA, verified at deployment; fallback as Erich decides), D45 (the GitHub App) and a security review of the automated path.
 
 Owners: the software solutions architect for item 1, the continuous improvement coordinator for item 2 (P45), the CTO and principal architect for item 4's review, and Erich for item 3. This is recorded as follow-up F1; it opens as a story only when Erich asks for Approve.
 
