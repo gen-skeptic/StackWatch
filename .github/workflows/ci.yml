@@ -204,11 +204,17 @@ jobs:
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+  proof-job:
+    needs: [test]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo legitimate new job that needs test
   # One required check (D38). Every job above must be listed in `needs`.
   # A skipped or cancelled job counts as a failure.
   ci-gate:
     if: always()
-    needs: [fmt, clippy, test, deny, lint, pin-check, zizmor, codeql]
+    needs: [fmt, clippy, test, deny, lint, pin-check, zizmor, codeql, proof-job]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
