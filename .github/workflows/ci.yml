@@ -79,7 +79,7 @@ jobs:
       - name: PostgreSQL integration tests
         env:
           DATABASE_URL: postgres://postgres:stackwatch_ci@127.0.0.1:5432/postgres?sslmode=disable
-        run: cargo test --locked --test database -- --ignored
+        run: cargo test --locked --lib --test database -- --ignored
   deny:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

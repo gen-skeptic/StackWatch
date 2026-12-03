@@ -40,7 +40,7 @@ DevOps: list exactly the proxy hops between the visitor and the pod (the Newt co
 
 ## >_ Internal listener
 
-`/healthz`, `/readyz` and `/metrics` are served only on the internal listener. `/healthz` checks that the process answers. `/readyz` returns 200 if PostgreSQL records every migration the binary requires as successful, including when newer successful migrations are present. It returns 503 if the database or ledger is unavailable, a required migration is missing, or any migration is marked unsuccessful. The check has a one-second deadline.
+`/healthz`, `/readyz` and `/metrics` are served only on the internal listener. `/healthz` checks that the process answers. `/readyz` returns 200 if PostgreSQL records every migration the binary requires as successful, including when newer successful migrations are present. It returns 503 if the database or ledger is unavailable, a required migration is missing, or any migration is marked unsuccessful. The check has a one-second deadline, with a 900 ms PostgreSQL statement deadline on its read-only pool.
 
 Every serving role reports `stackwatch_build_info{role,version}`. The `serve` and `agents` roles also report `stackwatch_http_requests_total{class}` for responses from their public listener.
 

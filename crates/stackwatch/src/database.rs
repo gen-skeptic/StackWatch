@@ -29,6 +29,15 @@ pub(crate) fn serving_pool(url: DatabaseUrl) -> PgPool {
     PgPoolOptions::new()
         .max_connections(2)
         .acquire_timeout(READINESS_TIMEOUT)
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                // PostgreSQL must release a blocked probe even if its HTTP caller has left.
+                sqlx::query("SET statement_timeout = '900ms'")
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
         .connect_lazy_with(url.into_options())
 }
 
@@ -71,4 +80,37 @@ pub(crate) async fn schema_ready(pool: &PgPool) -> bool {
         timeout(READINESS_TIMEOUT, query.fetch_one(pool)).await,
         Ok(Ok(true))
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::{ConnectOptions, query};
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+    async fn blocked_readiness_queries_release_the_probe_connections(
+        pool: PgPool,
+    ) -> sqlx::Result<()> {
+        let url = DatabaseUrl::parse(pool.connect_options().to_url_lossy().as_str()).unwrap();
+        migrate(url.clone()).await.unwrap();
+        let probe_pool = serving_pool(url);
+        assert!(schema_ready(&probe_pool).await);
+
+        let mut lock = pool.begin().await?;
+        query("LOCK TABLE public._sqlx_migrations IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await?;
+        let (first, second) = tokio::join!(schema_ready(&probe_pool), schema_ready(&probe_pool));
+        assert!(!first && !second);
+
+        // The ledger is still locked. Another statement can use a released connection.
+        let result = query_scalar::<_, i32>("SELECT 1")
+            .fetch_one(&probe_pool)
+            .await?;
+        assert_eq!(result, 1);
+        lock.rollback().await?;
+        assert!(schema_ready(&probe_pool).await);
+        Ok(())
+    }
 }

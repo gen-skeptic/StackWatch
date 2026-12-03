@@ -179,9 +179,15 @@ async fn readiness_has_a_deadline_and_recovers_after_a_database_lock(
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn runtime_probe_needs_only_the_readiness_columns(pool: PgPool) -> sqlx::Result<()> {
     apply(&pool);
-    query("CREATE ROLE sw013_probe_fixture NOLOGIN")
-        .execute(&pool)
-        .await?;
+    query(
+        "DO $$ BEGIN
+            CREATE ROLE sw013_probe_fixture NOLOGIN;
+        EXCEPTION WHEN duplicate_object THEN
+            NULL;
+        END $$",
+    )
+    .execute(&pool)
+    .await?;
     let probe_pool = PgPoolOptions::new()
         .after_connect(|connection, _| {
             Box::pin(async move {
