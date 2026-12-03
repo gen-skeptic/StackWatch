@@ -27,7 +27,7 @@ pub fn app(state: PublicState) -> HardenedRouter {
             "/favicon.ico",
             get(|| async { axum::http::StatusCode::NO_CONTENT }),
         );
-    harden(routes, state.csp())
+    harden(routes, state.edge())
 }
 
 /// Placeholder landing page on the base layout; the real one is SW-029.
@@ -66,7 +66,9 @@ mod tests {
 
     #[tokio::test]
     async fn serves_the_security_headers_and_a_404_for_unknown_paths() {
-        let router = app(public_state());
+        let state = public_state();
+        let csp = state.edge().csp;
+        let router = app(state);
         run_matrix(
             &router,
             &[
@@ -80,10 +82,7 @@ mod tests {
 
         for path in ["/", "/favicon.ico", "/nope"] {
             let reply = send(&router, Actor::Anonymous, Method::GET, path).await;
-            assert_eq!(
-                reply.headers[header::CONTENT_SECURITY_POLICY],
-                public_state().csp()
-            );
+            assert_eq!(reply.headers[header::CONTENT_SECURITY_POLICY], csp);
             assert_eq!(
                 reply.headers[header::STRICT_TRANSPORT_SECURITY],
                 "max-age=31536000"

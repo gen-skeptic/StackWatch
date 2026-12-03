@@ -1,5 +1,6 @@
 //! The shared middleware stack for `serve` and `agents`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -12,6 +13,8 @@ use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::timeout::TimeoutLayer;
 
 use super::authz::{Access, authorize};
+use super::client_ip::{TrustedProxies, attach_client_addr};
+use super::internal::{Metrics, count_responses};
 use super::{errors, headers};
 
 /// Deadline for the service to produce a response, including time spent
@@ -63,30 +66,45 @@ impl HardenedRouter {
     }
 }
 
-/// Wraps the role's declared routes in the shared stack. `csp` comes from
-/// [`headers::content_security_policy`]. An unclassified router is rejected
-/// at compile time.
+/// What the stack needs from a role.
+#[derive(Clone)]
+pub struct Edge {
+    /// From [`headers::content_security_policy`].
+    pub csp: HeaderValue,
+    /// Proxies whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: TrustedProxies,
+    /// Counts responses for `/metrics`.
+    pub metrics: Arc<Metrics>,
+}
+
+/// Wraps the role's declared routes in the shared stack. An unclassified
+/// router is rejected at compile time.
 ///
-/// ```compile_fail
-/// use axum::{Router, http::HeaderValue, routing::get};
-/// use stackwatch::web::stack::harden;
+/// ```compile_fail,E0308
+/// use axum::{Router, routing::get};
+/// use stackwatch::web::stack::{Edge, harden};
 ///
-/// let routes: Router = Router::new().route("/forgotten", get(|| async { "hello" }));
-/// harden(routes, HeaderValue::from_static("default-src 'none'"));
+/// fn build(edge: Edge) {
+///     let routes: Router = Router::new().route("/forgotten", get(|| async { "hello" }));
+///     harden(routes, edge);
+/// }
 /// ```
 ///
-/// ```compile_fail
-/// use axum::{http::HeaderValue, routing::get};
-/// use stackwatch::web::stack::{Routes, harden};
+/// ```compile_fail,E0599
+/// use axum::routing::get;
+/// use stackwatch::web::stack::{Edge, Routes, harden};
 ///
-/// let app = harden(Routes::new(), HeaderValue::from_static("default-src 'none'"));
-/// app.route("/forgotten", get(|| async { "hello" }));
+/// fn build(edge: Edge) {
+///     let app = harden(Routes::new(), edge);
+///     app.route("/forgotten", get(|| async { "hello" }));
+/// }
 /// ```
-pub fn harden(routes: Routes, csp: HeaderValue) -> HardenedRouter {
+pub fn harden(routes: Routes, edge: Edge) -> HardenedRouter {
     // Axum can append Allow after a method router's middleware runs. Wrap
     // the whole router service so error_pages sees the final routed response.
     let router = Router::new()
         .fallback_service(routes.0)
+        .layer(from_fn_with_state(edge.trusted_proxies, attach_client_addr))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             REQUEST_TIMEOUT,
@@ -97,7 +115,8 @@ pub fn harden(routes: Routes, csp: HeaderValue) -> HardenedRouter {
             },
         ))
         .layer(from_fn(errors::error_pages))
-        .layer(from_fn_with_state(csp, headers::security_headers));
+        .layer(from_fn_with_state(edge.csp, headers::security_headers))
+        .layer(from_fn_with_state(edge.metrics, count_responses));
     HardenedRouter(router)
 }
 
@@ -209,8 +228,12 @@ mod tests {
                     )
                 }),
             );
-        let csp = headers::content_security_policy("https://login.example.test");
-        harden(routes, csp)
+        let edge = Edge {
+            csp: headers::content_security_policy("https://login.example.test"),
+            trusted_proxies: TrustedProxies::none(),
+            metrics: Arc::default(),
+        };
+        harden(routes, edge)
     }
 
     // Order of expectations: anonymous, user A, user B, admin.

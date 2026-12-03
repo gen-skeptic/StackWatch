@@ -9,6 +9,7 @@ fn stackwatch(role: &str) -> Command {
     cmd.arg(role)
         .env_clear()
         .env("STACKWATCH_LISTEN_ADDR", "127.0.0.1:0")
+        .env("STACKWATCH_INTERNAL_LISTEN_ADDR", "127.0.0.1:0")
         .env("STACKWATCH_DATABASE_URL", "postgres://unused.invalid/db")
         .env("STACKWATCH_PUBLIC_BASE_URL", "http://127.0.0.1:1")
         .env("STACKWATCH_OIDC_ISSUER", "http://127.0.0.1:2/issuer/")
@@ -40,7 +41,7 @@ fn every_role_exits_cleanly_on_sigterm() {
         let mut child = stackwatch(role).spawn().unwrap();
         let mut stderr = BufReader::new(child.stderr.take().unwrap());
 
-        // The role prints this line only after it has bound its listener.
+        // The role prints this line only after it has bound every listener.
         let mut line = String::new();
         stderr.read_line(&mut line).unwrap();
         assert!(

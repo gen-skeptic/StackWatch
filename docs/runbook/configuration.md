@@ -1,6 +1,6 @@
 # Configuration contract
 
-**Owner:** back-end and API engineer. **Story:** SW-010. **Code:** `crates/stackwatch/src/config.rs`.
+**Owner:** back-end and API engineer. **Stories:** SW-010, SW-012. **Code:** `crates/stackwatch/src/config.rs`.
 
 Every role reads environment variables once at startup and validates them. A bad or missing value stops the role with exit code 2 and a message that names each variable and the rule it broke, never the value. Blank values count as unset. Names only here; values come from the environment (Kubernetes Secrets in the cluster).
 
@@ -9,8 +9,27 @@ Every role reads environment variables once at startup and validates them. A bad
 | `STACKWATCH_DATABASE_URL` | required | required | required | yes | starts with `postgres://` or `postgresql://`; each role gets its own database role |
 | `STACKWATCH_PUBLIC_BASE_URL` | required | not read | required | no | the role's own public origin: `http` or `https`, host, no credentials, path, query or fragment; scheme and host are lowercased and a trailing slash is dropped |
 | `STACKWATCH_OIDC_ISSUER` | required | not read | required | no | copy it exactly from the provider's discovery document (the `issuer` field), including case and trailing slash; it is kept exactly as given, because it is compared byte for byte with the `iss` claim: a path and trailing slash are allowed (Authentik: `https://<host>/application/o/<slug>/`); `https`, or `http` on loopback only; no credentials, query, fragment or whitespace |
-| `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | no | socket address; defaults `0.0.0.0:8080` (`serve`), `0.0.0.0:9090` (`worker`), `0.0.0.0:8081` (`agents`) |
+| `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | no | socket address; defaults `0.0.0.0:8080` (`serve`), `0.0.0.0:9090` (`worker`), `0.0.0.0:8081` (`agents`); the worker has no public listener, so this is its internal one |
+| `STACKWATCH_INTERNAL_LISTEN_ADDR` | optional | not read | optional | no | socket address for `/healthz` and `/metrics` only; defaults `0.0.0.0:9091` (`serve`), `0.0.0.0:9092` (`agents`); must differ from `STACKWATCH_LISTEN_ADDR`. Never publish it through Pangolin; the network policy admits the monitoring namespace only |
+| `STACKWATCH_TRUSTED_PROXIES` | optional | not read | optional | no | comma-separated IP addresses or CIDR ranges (`10.42.0.0/16, fd00:1::/64`) of the proxy hops whose `X-Forwarded-For` is believed. Default empty: trust nobody, so every visitor's rate-limit key is the proxy's address (one shared bucket) |
 
 `STACKWATCH_DATABASE_URL` is validated but not connected until SW-013, so a dummy `postgres://` value works for local runs.
 
 Later stories add their names here in the same pull request that reads them.
+
+## >_ Client address and rate-limit key
+
+`serve` and `agents` attribute each request to a client address (code: `crates/stackwatch/src/web/client_ip.rs`).
+
+- If the TCP peer is **not** in `STACKWATCH_TRUSTED_PROXIES`, the peer address is used and every forwarded header is ignored.
+- If it is, `X-Forwarded-For` is read from the right: entries in the trusted range are skipped and the first other address is the client. The leftmost entry is never used, because the visitor controls it.
+- A missing header, a header of only trusted addresses, or any entry that is not a plain IP address falls back to the peer address (the shared proxy bucket).
+- `X-Real-IP` and `Forwarded` are never read.
+
+DevOps: list exactly the proxy hops between the visitor and the pod (the Newt connector pods and, if the phase 0 forwarded-headers lab shows Pangolin's own address in the header, that address). Do not list a wide range such as `0.0.0.0/0`. Until the lab result is in, leave it empty.
+
+## >_ Internal listener
+
+`/healthz` (liveness: the process answers, nothing else is checked) and `/metrics` (Prometheus text) are served only on the internal listener. `/readyz` joins them in SW-013. Metrics: `stackwatch_build_info{role,version}` and `stackwatch_http_requests_total{class}` by status class.
+
+On SIGTERM or Ctrl+C, both listeners stop accepting and give in-flight requests 25 seconds (`DRAIN_DEADLINE` in `roles/mod.rs`) before connections are dropped. Keep `terminationGracePeriodSeconds` above that (the Kubernetes default of 30 works).
