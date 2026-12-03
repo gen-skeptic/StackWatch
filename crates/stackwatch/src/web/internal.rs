@@ -50,13 +50,17 @@ impl Metrics {
             role.name(),
             env!("CARGO_PKG_VERSION")
         ));
-        out.push_str("# HELP stackwatch_http_requests_total Responses sent, by status class.\n");
-        out.push_str("# TYPE stackwatch_http_requests_total counter\n");
-        for (class, count) in CLASSES.iter().zip(&self.by_class) {
-            out.push_str(&format!(
-                "stackwatch_http_requests_total{{class=\"{class}\"}} {}\n",
-                count.load(Ordering::Relaxed)
-            ));
+        if role.is_public() {
+            out.push_str(
+                "# HELP stackwatch_http_requests_total Responses sent, by status class.\n",
+            );
+            out.push_str("# TYPE stackwatch_http_requests_total counter\n");
+            for (class, count) in CLASSES.iter().zip(&self.by_class) {
+                out.push_str(&format!(
+                    "stackwatch_http_requests_total{{class=\"{class}\"}} {}\n",
+                    count.load(Ordering::Relaxed)
+                ));
+            }
         }
         out
     }

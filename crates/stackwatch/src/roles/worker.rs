@@ -33,6 +33,7 @@ mod tests {
         let (status, body) = get(router(), "/metrics").await;
         assert_eq!(status, 200);
         assert!(body.contains("role=\"worker\""), "{body}");
+        assert!(!body.contains("stackwatch_http_requests_total"), "{body}");
         for path in ["/", "/_skeleton", "/stacks"] {
             assert_eq!(get(router(), path).await.0, 404, "{path}");
         }

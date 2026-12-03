@@ -16,9 +16,9 @@
 //!    shares the proxy's bucket, which is the safe failure.
 //!
 //! `X-Real-IP`, `Forwarded` and `X-Forwarded-Host` are never read.
-//! Which hops Pangolin adds is checked in the phase 0 forwarded-headers lab;
-//! the trusted range must list every proxy hop between the visitor and this
-//! pod, and nothing else.
+//! The SW-005 deployment check identifies which hops Pangolin adds.
+//! List only the verified proxy hops between the visitor and the pod in
+//! the trusted ranges.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};

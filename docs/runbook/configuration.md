@@ -26,10 +26,10 @@ Later stories add their names here in the same pull request that reads them.
 - A missing header, a header of only trusted addresses, or any entry that is not a plain IP address falls back to the peer address (the shared proxy bucket).
 - `X-Real-IP` and `Forwarded` are never read.
 
-DevOps: list exactly the proxy hops between the visitor and the pod (the Newt connector pods and, if the phase 0 forwarded-headers lab shows Pangolin's own address in the header, that address). Do not list a wide range such as `0.0.0.0/0`. Until the lab result is in, leave it empty.
+DevOps: list exactly the proxy hops between the visitor and the pod (the Newt connector pods and, if the SW-005 deployment check shows Pangolin's own address in the header, that address). Do not list a wide range such as `0.0.0.0/0`. Leave it empty until the SW-005 deployment check confirms the hops.
 
 ## >_ Internal listener
 
-`/healthz` (liveness: the process answers, nothing else is checked) and `/metrics` (Prometheus text) are served only on the internal listener. `/readyz` joins them in SW-013. Metrics: `stackwatch_build_info{role,version}` and `stackwatch_http_requests_total{class}` by status class.
+`/healthz` (liveness: the process answers, nothing else is checked) and `/metrics` (Prometheus text) are served only on the internal listener. `/readyz` joins them in SW-013. Every role reports `stackwatch_build_info{role,version}`. The `serve` and `agents` roles also report `stackwatch_http_requests_total{class}` for responses from their public listener.
 
-On SIGTERM or Ctrl+C, both listeners stop accepting and give in-flight requests 25 seconds (`DRAIN_DEADLINE` in `roles/mod.rs`) before connections are dropped. Keep `terminationGracePeriodSeconds` above that (the Kubernetes default of 30 works).
+On SIGTERM or Ctrl+C, the role stops accepting connections on its listeners and gives in-flight requests up to 25 seconds to finish (`DRAIN_DEADLINE` in `roles/mod.rs`). Process exit closes any connections still open. Keep `terminationGracePeriodSeconds` above that (the Kubernetes default of 30 works).
