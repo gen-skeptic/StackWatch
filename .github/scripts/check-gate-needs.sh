@@ -15,8 +15,9 @@ workflows_dir="${WORKFLOWS_DIR:-.github/workflows}"
 file="${1:-${workflows_dir}/ci.yml}"
 
 # Other workflow files that may exist next to ci.yml, each with a reason.
-# Format: "file name|reason". Empty on purpose.
+# Format: "file name|reason".
 allowed_workflows=(
+  'release.yml|Publishes the scanned image only after a successful protected-main ci run (SW-022).'
 )
 
 fail=0

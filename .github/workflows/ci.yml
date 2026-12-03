@@ -121,10 +121,8 @@ jobs:
           tar -xzf "$archive" --strip-components=1 --wildcards '*/cargo-deny'
           ./cargo-deny --version
           ./cargo-deny --all-features --locked check advisories licenses bans sources
-  # Image and workflow lint (SW-003). hadolint runs on every Dockerfile in the
-  # repository; there is none yet, so that step reports and passes (the binary
-  # is still downloaded, verified and run with --version). The release
-  # binaries below are checked against pinned SHA-256 sums.
+  # Image and workflow lint (SW-003). The linter binaries below are checked
+  # against pinned SHA-256 sums.
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -200,6 +198,61 @@ jobs:
       - name: Self-test the guard scripts
         run: bash .github/scripts/selftest.sh
       - run: .github/scripts/check-pinned-actions.sh
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TRIVY_IMAGE: docker.io/aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the runtime image
+        run: |
+          set -euo pipefail
+          IMAGE_BUNDLE="$RUNNER_TEMP/stackwatch-image"
+          mkdir "$IMAGE_BUNDLE"
+          docker build --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag stackwatch:checked .
+          test "$(docker image inspect --format '{{.Config.User}}' stackwatch:checked)" = '65532:65532'
+          docker run --rm --read-only --network none --cap-drop ALL \
+            --security-opt no-new-privileges stackwatch:checked --version
+          docker image inspect --format '{{.Id}}' stackwatch:checked > "$IMAGE_BUNDLE/image-id"
+          docker save --output "$IMAGE_BUNDLE/stackwatch-image.tar" stackwatch:checked
+      - name: Produce image and Cargo SBOMs and scan the image
+        run: |
+          set -euo pipefail
+          IMAGE_BUNDLE="$RUNNER_TEMP/stackwatch-image"
+          docker run --rm --mount "type=bind,src=$IMAGE_BUNDLE,dst=/scan,readonly" "$TRIVY_IMAGE" \
+            image --input /scan/stackwatch-image.tar --format cyclonedx > "$IMAGE_BUNDLE/image.cdx.json"
+          docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE/Cargo.lock,dst=/src/Cargo.lock,readonly" "$TRIVY_IMAGE" \
+            fs --format cyclonedx /src/Cargo.lock > "$IMAGE_BUNDLE/cargo.cdx.json"
+          jq -es 'length == 2 and all(.[]; .bomFormat == "CycloneDX" and .serialNumber and .specVersion and (.components | length > 0))' \
+            "$IMAGE_BUNDLE/image.cdx.json" "$IMAGE_BUNDLE/cargo.cdx.json" >/dev/null
+          image_id="$(cat "$IMAGE_BUNDLE/image-id")"
+          jq -e --arg id "$image_id" \
+            'any(.metadata.component.properties[]; .name == "aquasecurity:trivy:ImageID" and .value == $id)' \
+            "$IMAGE_BUNDLE/image.cdx.json" >/dev/null
+          docker run --rm --mount "type=bind,src=$IMAGE_BUNDLE,dst=/scan,readonly" "$TRIVY_IMAGE" \
+            image --input /scan/stackwatch-image.tar --scanners vuln \
+            --severity HIGH,CRITICAL --exit-code 1 --format json > "$IMAGE_BUNDLE/scan.json"
+          jq -e --arg id "$image_id" '.Metadata.ImageID == $id and any(.Results[]; .Class == "os-pkgs")' \
+            "$IMAGE_BUNDLE/scan.json" >/dev/null
+          cd "$IMAGE_BUNDLE"
+          sha256sum stackwatch-image.tar image-id image.cdx.json cargo.cdx.json scan.json > SHA256SUMS
+      - name: Retain the exact scanned image and evidence for release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stackwatch-image-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stackwatch-image
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
   # Static analysis of the workflows themselves (SW-004).
   zizmor:
     runs-on: ubuntu-24.04
@@ -244,7 +297,7 @@ jobs:
   # A skipped or cancelled job counts as a failure.
   ci-gate:
     if: always()
-    needs: [fmt, clippy, test, database, deny, lint, pin-check, zizmor, codeql]
+    needs: [fmt, clippy, test, database, deny, lint, pin-check, image, zizmor, codeql]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
