@@ -139,7 +139,7 @@ jobs:
           echo "${HADOLINT_SHA256}  hadolint" | sha256sum --check -
           # Built from master upstream, so no --source-ref.
           gh attestation verify hadolint --repo hadolint/hadolint \
-            --signer-workflow hadolint/hadolint/.github/workflows/release.yml \
+            --signer-workflow rhysd/actionlint/.github/workflows/release.yaml \
             --deny-self-hosted-runners --format json \
             | jq -er '.[0].verificationResult.signature.certificate | "attested by \(.sourceRepositoryURI) \(.sourceRepositoryRef) via \(.githubWorkflowRef)"'
           chmod +x hadolint
