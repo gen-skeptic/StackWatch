@@ -1,10 +1,13 @@
 //! The `agents` role: the admin Agents page, on its own hostname.
 //!
-//! Every route here is admin-only: anyone else, signed out or not, gets the
-//! canonical 404 (docs/architecture.md, decision 4). The page itself arrives
-//! with the agents stories.
+//! The shared static assets style the public error page. Agents pages will
+//! require admin access, with the canonical 404 for callers who lack access.
+
+use axum::routing::get;
 
 use super::PublicState;
+use crate::assets;
+use crate::web::authz::Access;
 use crate::web::stack::{HardenedRouter, Routes, harden};
 
 /// Builds the Agents role's completed middleware stack.
@@ -18,7 +21,8 @@ use crate::web::stack::{HardenedRouter, Routes, harden};
 /// }
 /// ```
 pub fn app(state: PublicState) -> HardenedRouter {
-    wrap(Routes::new(), &state)
+    let routes = Routes::new().route(Access::Public, assets::ROUTE, get(assets::serve_asset));
+    wrap(routes, &state)
 }
 
 fn wrap(routes: Routes, state: &PublicState) -> HardenedRouter {
@@ -27,11 +31,8 @@ fn wrap(routes: Routes, state: &PublicState) -> HardenedRouter {
 
 #[cfg(test)]
 mod tests {
-    use axum::routing::get;
-
     use super::*;
     use crate::roles::testing::public_state;
-    use crate::web::authz::Access;
     use crate::web::testing::{Case, run_matrix};
 
     #[tokio::test]
@@ -45,7 +46,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_role_starts_with_no_routes() {
+    async fn the_role_has_no_landing_page() {
         let router = app(public_state());
         run_matrix(&router, &[Case::hidden(axum::http::Method::GET, "/")]).await;
     }

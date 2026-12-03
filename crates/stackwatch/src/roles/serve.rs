@@ -3,6 +3,7 @@
 use axum::routing::get;
 
 use super::PublicState;
+use crate::assets;
 use crate::web::authz::Access;
 use crate::web::stack::{HardenedRouter, Routes, harden};
 
@@ -19,11 +20,7 @@ use crate::web::stack::{HardenedRouter, Routes, harden};
 pub fn app(state: PublicState) -> HardenedRouter {
     let routes = Routes::new()
         .route(Access::Public, "/", get(landing))
-        .route(
-            Access::Public,
-            "/assets/{*path}",
-            get(crate::assets::serve_asset),
-        )
+        .route(Access::Public, assets::ROUTE, get(assets::serve_asset))
         // No icon yet (and no Dautel mark); a real one can come with SW-029.
         .route(
             Access::Public,
@@ -35,12 +32,15 @@ pub fn app(state: PublicState) -> HardenedRouter {
 
 /// Placeholder landing page on the base layout; the real one is SW-029.
 async fn landing() -> axum::response::Response {
-    crate::ui::render(&crate::ui::Landing {
-        layout: crate::ui::Layout::public(
-            "Get notified on all your vulnerabilities in real time from one place.",
-            "/",
-        ),
-    })
+    crate::ui::render(
+        &crate::ui::Landing {
+            layout: crate::ui::Layout::public(
+                "Get notified on all your vulnerabilities in real time from one place.",
+                "/",
+            ),
+        },
+        false,
+    )
 }
 
 #[cfg(test)]

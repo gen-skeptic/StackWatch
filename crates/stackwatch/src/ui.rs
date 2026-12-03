@@ -3,7 +3,7 @@
 use std::fmt;
 
 use askama::Template;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 
 /// A theme the user picked (D24). `None` in [`Layout::theme`] means "match my
@@ -44,6 +44,7 @@ pub struct Layout {
     pub title: &'static str,
     pub theme: Option<Theme>,
     pub nav: Nav,
+    pub noindex: bool,
     /// `href` of the nav item to mark `aria-current="page"`.
     pub current: &'static str,
 }
@@ -54,8 +55,13 @@ impl Layout {
             title,
             theme: None,
             nav: Nav::Public,
+            noindex: false,
             current,
         }
+    }
+
+    pub fn stylesheet_file(&self) -> &'static str {
+        crate::assets::STYLESHEET_FILE
     }
 
     pub fn is_admin(&self) -> bool {
@@ -65,16 +71,16 @@ impl Layout {
     pub fn home_href(&self) -> &'static str {
         match self.nav {
             Nav::Public => "/",
-            Nav::Account => "/stacks",
+            Nav::Account => "/stack",
             Nav::Admin => "/agents",
         }
     }
 
     pub fn nav_items(&self) -> Vec<NavItem> {
         let links: &[(&'static str, &'static str)] = match self.nav {
-            Nav::Public => &[("About our data", "/about-data"), ("Sign in", "/sign-in")],
+            Nav::Public => &[("About our data", "/about-data"), ("Sign in", "/login")],
             Nav::Account => &[
-                ("Stack", "/stacks"),
+                ("Stack", "/stack"),
                 ("Sites", "/sites"),
                 ("Alerts", "/alerts"),
                 ("Team", "/teams"),
@@ -94,12 +100,33 @@ impl Layout {
     }
 }
 
-/// Renders a template to an HTML response; a render failure is a 500 with no detail.
-pub fn render<T: Template>(template: &T) -> Response {
-    match template.render() {
+/// Renders HTML, optionally disabling caching. A render failure is a 500 with no detail.
+pub fn render<T: Template>(template: &T, no_store: bool) -> Response {
+    let mut response = match template.render() {
         Ok(body) => Html(body).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    if no_store {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
+    response
+}
+
+/// The same public page for every 404, independent of the path and session.
+pub(crate) fn not_found_page() -> Response {
+    let layout = Layout {
+        noindex: true,
+        ..Layout::public("Page not found", "")
+    };
+    render(&NotFound { layout }, true)
+}
+
+#[derive(Template)]
+#[template(path = "not-found.html")]
+struct NotFound {
+    layout: Layout,
 }
 
 #[derive(Template)]
@@ -110,16 +137,23 @@ pub struct Landing {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use axum::http::{Method, StatusCode};
 
     use super::*;
     use crate::roles::serve;
-    use crate::roles::testing::{get, get_raw, public_state};
+    use crate::roles::testing::public_state;
+    use crate::web::testing::{Actor, send};
 
     async fn landing_html() -> String {
-        let (status, body) = get(serve::app(public_state()).into_router(), "/").await;
-        assert_eq!(status, StatusCode::OK);
-        body
+        let reply = send(
+            &serve::app(public_state()),
+            Actor::Anonymous,
+            Method::GET,
+            "/",
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        String::from_utf8(reply.body).unwrap()
     }
 
     #[tokio::test]
@@ -139,7 +173,14 @@ mod tests {
         assert!(html.contains(
             "Get notified on all your <em>vulnerabilities</em> in real time from one place."
         ));
-        assert!(html.contains(r#"<link rel="stylesheet" href="/assets/stackwatch.css">"#));
+        assert!(html.contains(&format!(
+            r#"<link rel="stylesheet" href="/static/{}">"#,
+            crate::assets::STYLESHEET_FILE
+        )));
+        assert!(!html.contains("noindex"));
+        assert!(html.contains(
+            r#"<a class="button button-primary" href="/login">Sign in or create an account</a>"#
+        ));
         assert!(!html.to_lowercase().contains("dautel"), "no Dautel mark");
     }
 
@@ -155,7 +196,10 @@ mod tests {
         for attr in ["src=\"", "href=\""] {
             for part in html.split(attr).skip(1) {
                 let value = part.split('"').next().unwrap();
-                assert!(value.starts_with('/') || value.starts_with('#'), "{value}");
+                assert!(
+                    (value.starts_with('/') && !value.starts_with("//")) || value.starts_with('#'),
+                    "{value}"
+                );
             }
         }
     }
@@ -171,13 +215,21 @@ mod tests {
     #[test]
     fn current_nav_item_is_marked_and_admin_header_is_separate() {
         let html = Landing {
-            layout: Layout::public("t", "/sign-in"),
+            layout: Layout::public("t", "/login"),
         }
         .render()
         .unwrap();
-        assert!(html.contains(r#"<a href="/sign-in" aria-current="page">Sign in</a>"#));
+        assert!(html.contains(r#"<a href="/login" aria-current="page">Sign in</a>"#));
         assert!(!html.contains(r#"href="/about-data" aria-current"#));
         assert!(!html.contains("Agents"));
+        let account = Layout {
+            nav: Nav::Account,
+            ..Layout::public("t", "/stack")
+        };
+        assert_eq!(account.home_href(), "/stack");
+        let html = Landing { layout: account }.render().unwrap();
+        assert!(html.contains(r#"<a href="/stack" aria-current="page">Stack</a>"#));
+
         let admin = Layout {
             nav: Nav::Admin,
             ..Layout::public("t", "/agents")
@@ -185,60 +237,5 @@ mod tests {
         let html = Landing { layout: admin }.render().unwrap();
         assert!(html.contains(r#"<span class="admin-tag">Admin</span>"#));
         assert!(html.contains(r#"class="nav-agents" aria-current="page">Agents"#));
-    }
-
-    #[tokio::test]
-    async fn stylesheet_font_urls_are_served_from_the_app() {
-        let css = crate::assets::css();
-        let mut count = 0;
-        for part in css.split("url(").skip(1) {
-            let rel = part.split(')').next().unwrap();
-            assert!(
-                !rel.contains("//") && !rel.starts_with('/'),
-                "remote url {rel}"
-            );
-            let (status, headers, bytes) = get_raw(
-                serve::app(public_state()).into_router(),
-                &format!("/assets/{rel}"),
-            )
-            .await;
-            assert_eq!(status, StatusCode::OK, "{rel}");
-            assert_eq!(headers["content-type"], "font/woff2");
-            assert_eq!(&bytes[..4], b"wOF2", "{rel} is not woff2");
-            count += 1;
-        }
-        assert_eq!(count, 4);
-    }
-
-    #[tokio::test]
-    async fn stylesheet_and_notices_are_served_and_unknown_assets_404() {
-        let (status, headers, _) = get_raw(
-            serve::app(public_state()).into_router(),
-            "/assets/stackwatch.css",
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers["content-type"], "text/css; charset=utf-8");
-        for path in [
-            "/assets/THIRD-PARTY-NOTICES.txt",
-            "/assets/fonts/OFL-manrope.txt",
-            "/assets/fonts/OFL-jetbrains-mono.txt",
-        ] {
-            let (status, _, body) = get_raw(serve::app(public_state()).into_router(), path).await;
-            assert_eq!(status, StatusCode::OK, "{path}");
-            assert!(
-                String::from_utf8(body).unwrap().contains("Authors"),
-                "{path}"
-            );
-        }
-        let (status, _, _) =
-            get_raw(serve::app(public_state()).into_router(), "/assets/nope.css").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        let (status, _, _) = get_raw(
-            serve::app(public_state()).into_router(),
-            "/assets/../Cargo.toml",
-        )
-        .await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }

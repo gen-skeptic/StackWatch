@@ -5,10 +5,8 @@
 //! path to a 404 goes through [`not_found`], and that response depends on
 //! nothing about the request (no path, no user, no request ID), so it cannot
 //! differ. Do not add per-request data to it.
-//!
-//! The pages are plain, unstyled HTML until the base layout (SW-021) replaces
-//! them with templates. They load no script and no style, so the strict CSP
-//! needs nothing special for them.
+//! The canonical page uses the shared public layout. Other errors use the
+//! generic page below.
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -44,11 +42,7 @@ impl IntoResponse for AppError {
 /// The one 404. Same bytes for an unknown path and for a resource the caller
 /// may not see.
 pub fn not_found() -> Response {
-    page(
-        StatusCode::NOT_FOUND,
-        "Page not found",
-        "We could not find that page. It may not exist, or you may not have access to it.",
-    )
+    (StatusCode::NOT_FOUND, crate::ui::not_found_page()).into_response()
 }
 
 pub fn server_error() -> Response {
