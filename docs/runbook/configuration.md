@@ -1,6 +1,6 @@
 # Configuration contract
 
-**Owner:** back-end and API engineer. **Stories:** SW-010, SW-012, SW-013, SW-020. **Code:** `crates/stackwatch/src/config.rs`.
+**Owner:** back-end and API engineer. **Stories:** SW-010, SW-012, SW-013. **Code:** `crates/stackwatch/src/config.rs`.
 
 Every role reads environment variables once at startup and validates them. A bad or missing value stops the role with exit code 2 and a message that names each variable and the rule it broke, never the value. Blank values count as unset. Names only here; values come from the environment (Kubernetes Secrets in the cluster).
 
@@ -25,7 +25,7 @@ Run the image's Job before rolling out its serving roles. For an application rol
 
 Provision `sw_migrator`, `sw_web`, `sw_worker` and `sw_agents` outside StackWatch before running the Job. The dedicated database belongs to `sw_migrator`, which has `BYPASSRLS` and can create objects in `public` without superuser, `CREATEDB` or `CREATEROLE`. Run the first migration as this role so it owns `public._sqlx_migrations`.
 
-The schema baseline gives the three serving roles `USAGE` on `public` and `SELECT (version, success)` on the ledger for readiness. It revokes database `TEMP` from `PUBLIC` and removes the default `PUBLIC` execute privilege on new functions owned by `sw_migrator`. Leave database `TEMP` and schema creation ungranted for runtime logins. Provision the production-only `sw_orphan` login separately when needed. It has no access to the ledger.
+The schema baseline (SW-020) gives the three serving roles `USAGE` on `public` and `SELECT (version, success)` on the ledger for readiness. It revokes database `TEMP` from `PUBLIC` and removes the default `PUBLIC` execute privilege on new functions owned by `sw_migrator`. Leave database `TEMP` and schema creation ungranted for runtime logins. Provision the production-only `sw_orphan` login separately when needed. It has no access to the ledger.
 
 ## >_ Client address and rate-limit key
 
