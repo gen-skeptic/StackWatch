@@ -13,6 +13,7 @@ pub mod assets;
 pub mod clock;
 pub mod config;
 pub mod database;
+pub mod logging;
 pub mod roles;
 pub mod ui;
 pub mod web;

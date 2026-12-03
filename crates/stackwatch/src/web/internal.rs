@@ -7,8 +7,7 @@
 //!
 //! Metrics are a few counters rendered by hand in the Prometheus text format,
 //! to avoid a dependency for three numbers. Labels are fixed sets, never
-//! paths, users or addresses, so cardinality cannot grow. SW-014 may swap this
-//! for the `metrics` crate when there is more to count.
+//! paths, users or addresses, so cardinality cannot grow.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

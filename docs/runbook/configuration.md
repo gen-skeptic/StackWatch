@@ -1,6 +1,6 @@
 # Configuration contract
 
-**Owner:** back-end and API engineer. **Stories:** SW-010, SW-012, SW-013. **Code:** `crates/stackwatch/src/config.rs`.
+**Owner:** back-end and API engineer. **Stories:** SW-010, SW-012, SW-013, SW-014. **Code:** `crates/stackwatch/src/config.rs`, `crates/stackwatch/src/logging.rs`.
 
 Every role reads environment variables once at startup and validates them. A bad or missing value stops the role with exit code 2 and a message that names each variable and the rule it broke, never the value. Blank values count as unset. Names only here; values come from the environment (Kubernetes Secrets in the cluster).
 
@@ -45,3 +45,11 @@ DevOps: list exactly the proxy hops between the visitor and the pod (the Newt co
 Every serving role reports `stackwatch_build_info{role,version}`. The `serve` and `agents` roles also report `stackwatch_http_requests_total{class}` for responses from their public listener.
 
 On SIGTERM or Ctrl+C, the role stops accepting connections on its listeners and gives in-flight requests up to 25 seconds to finish (`DRAIN_DEADLINE` in `roles/mod.rs`). Process exit closes any connections still open. Keep `terminationGracePeriodSeconds` above that (the Kubernetes default of 30 works).
+
+## >_ Application logs
+
+All four commands write one JSON object per application event to stdout. Each event has a UTC timestamp, a level, an event name and the role. Serving roles emit `listening` after binding every listener, and `stopping` and `stopped` during graceful shutdown. The one-shot job reports `migrations_applied` on success or `migration_failed` on failure. The `configuration_invalid` event names the variables and rules that failed validation.
+
+`request_completed` covers responses on the public and internal listeners. It includes the HTTP status, elapsed milliseconds until the response is ready, and a server-generated `request_id` used only in the application. StackWatch sends no request ID header. The application event filter is fixed. `RUST_LOG` cannot enable dependency logs, and `RUST_BACKTRACE` cannot add panic text or backtraces.
+
+A background thread writes stdout from a queue of up to 1,024 events. A full queue drops each newly submitted event, including lifecycle events. Shutdown waits up to 250 ms for the writer to flush, then exits with any remaining events discarded. An unavailable sink also discards events. HTTP requests and shutdown continue while stdout is stalled.
