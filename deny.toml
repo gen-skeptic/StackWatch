@@ -36,6 +36,16 @@ allow = [
 ]
 
 [bans]
+# F1: scope the D18 advisory exception to how `rsa` is used. Only
+# `openidconnect` (verify-only) may depend on it; a direct dependency fails.
+# F3: unmaintained or unsound YAML crates are on the radar Hold list
+# (docs/architecture.md; research note 06, security and privacy).
+deny = [
+  { crate = "rsa", wrappers = ["openidconnect"], reason = "D18: verify-only use via openidconnect; no direct use" },
+  { crate = "serde_yaml", reason = "Hold: deprecated and archived, RUSTSEC-2018-0005; research note 06 and the radar Hold" },
+  { crate = "yaml-rust", reason = "Hold: unmaintained, RUSTSEC-2024-0320; research note 06 and the radar Hold" },
+  { crate = "serde_yml", reason = "Hold: unsound and unmaintained, RUSTSEC-2025-0068; research note 06 and the radar Hold" },
+]
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
