@@ -85,7 +85,7 @@ This is ethical in nature: StackWatch would trigger public scans of other people
 1. `POST /logout`, CSRF-checked. The handler reads what it needs for the end-session URL from the session first, then deletes the session row and its `session_owner` row.
 2. The response is `200` with `Clear-Site-Data: "cache", "storage"`, an explicitly expired `__Host-` session cookie (`Max-Age=0`, `Path=/`, `Secure`), `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 3. The page loads `/static/logout.js`, which deletes Cache Storage and clears `localStorage`, then sends the browser to Authentik's end-session URL. A visible "Continue" link and a `<noscript>` meta refresh do the same without script. No inline script is needed, so the strict CSP stands.
-4. **End-session parameters.** Prefer `client_id` plus the registered `post_logout_redirect_uri`, which keeps the ID token out of the URL and means the app need not keep the ID token at all. RP-initiated logout allows this; whether Authentik honours it is a lab check in WP2. Fallback: `id_token_hint`, with the ID token kept in the server-side session for that purpose only.
+4. **End-session parameters.** Prefer `client_id` plus the registered `post_logout_redirect_uri`, which keeps the ID token out of the URL and means the app need not keep the ID token at all. RP-initiated logout allows this; whether Authentik honours it is a deployment verification check in WP2. Fallback: `id_token_hint`, with the ID token kept in the server-side session for that purpose only.
 
 **Why:**
 - [06](research/06-security-and-privacy.md) and [09](research/09-pwa.md) agree on the `200` page; only [03](research/03-rust-web-stack.md) uses a `303`.
@@ -131,14 +131,14 @@ With the Agents page on its own hostname (see components), the public host has n
 
 ## >_ Approve-to-production path (D41): Erich decides
 
-**v1 does not build Approve.** It does not install the GitHub App or deploy its key. In v1 the Agents page shows a proposed change and its diff, and the admin applies it as an ordinary pull request ([08](research/08-ux-and-design-system.md), "Approval is off"). Approve returns as a later change once Erich decides D4, D41 and D45 and the admin MFA lab test passes.
+**v1 does not build Approve.** It does not install the GitHub App or deploy its key. In v1 the Agents page shows a proposed change and its diff, and the admin applies it as an ordinary pull request ([08](research/08-ux-and-design-system.md), "Approval is off"). Approve returns as a later change once Erich decides D4, D41 and D45 and the admin MFA check passes at deployment verification.
 
 For that later change, the path we recommend is **(a), two human merges**:
 
 1. Admin **Approve**, after a fresh WebAuthn sign-in, opens a pull request on `agent/<proposal-id>` through a GitHub App installed on this repository only. It never commits to `main` ([07](research/07-agent-console.md)).
 2. CI runs; Erich reviews as code owner and merges on GitHub. The `main` ruleset already requires this.
 3. The merge builds, attests and opens a promotion pull request carrying only the new image digest in the private GitOps repository ([05](research/05-hosting-and-delivery.md)).
-4. Erich merges the promotion pull request. That merge is the production approval under P10, and Flux deploys.
+4. Erich merges the promotion pull request. That merge is the production approval under P10, and Flux deploys. Under the deployment model, DIO writes and verifies the handoff; Erich's infrastructure agent deploys.
 
 Option (b) would remove his separate approval of final deployments, which the decision rights give to him. The same path serves every release, agent-made or not.
 
@@ -443,6 +443,15 @@ As designed in [07](research/07-agent-console.md), with these settled points:
 
 ### Deployment and network isolation
 
+#### Deployment model
+
+Erich decided on 2026-12-02 (his local date):
+
+- **The DIO team never deploys or touches his cluster, VPS or Pangolin.** DIO writes a **deployment handoff file** and verifies it. The file holds manifests or specs for: the `stackwatch` and `stackwatch-identity` namespaces and their network policy, the CloudNativePG database, SOPS, the three Deployments, the migrate Job, the orphan-check CronJob, the dedicated Authentik with its own database and blueprints, the Pangolin and Newt routes, and the monitoring hooks, plus a verification section (the phase 0 checks and the exit checks of each phase). Erich gives the file to his own infrastructure agent, which deploys it and returns the results. DIO reads those results against the verification section.
+- **No lab.** The phase 0 checks run against the actual deployment, with the site deactivated while repairs are made.
+- **Approval is unchanged.** The production approval under P10 stays Erich's. DIO writes and verifies the handoff; his infrastructure agent deploys.
+- **Open question: where Authentik runs.** Erich mentioned that his infrastructure agent installs Authentik "on the VPS". This architecture places it in the homelab k3s cluster (`stackwatch-identity`, behind Pangolin). Erich confirms before the handoff is written.
+
 Hosting follows [05](research/05-hosting-and-delivery.md) and [04-identity-setup](research/04-identity-setup.md). Cluster-internal names, addresses and the hostnames Erich has yet to name live only in the private GitOps repository.
 
 - **Public routes.** Pangolin HTTP resources: `stackwatch.dautel.io` to web and `login.stackwatch.dautel.io` to the Authentik server, both with Pangolin authentication off; the agents host (Erich names it, N2) with Pangolin authentication on. The login resource blocks the admin and API paths [04-identity-setup](research/04-identity-setup.md) lists; the unenrollment flow stays reachable. Authentik's admin interface is reached only by a separate route (D3). The identity instance is never registered as an identity provider in Pangolin. StackWatch uses its own Newt connector, so no other workload's connector matches its ingress rules.
@@ -478,10 +487,10 @@ The excluded private ranges are 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.6
 - **Orphan-account check (N3, option a).** How the weekly check that removes Authentik accounts left behind after a deletion works:
   - **Where it runs.** A weekly CronJob in the `stackwatch` namespace, with no Service and no inbound rule. Its egress is the login host's pinned address only.
   - **What it reads.** The app's `(iss, sub)` pairs, through the view `app.v_identity_subjects` and the dedicated role `sw_orphan`, which can read nothing else. It never uses `sw_web`.
-  - **Its Authentik token.** A service-account token whose role can list and delete only External users under the path `stackwatch/`. Whether Authentik's permissions can be narrowed to that path and user type is unverified; WP2's lab checks it. If they can't, the token can delete any non-superuser account, and N3 must be decided on that basis.
+  - **Its Authentik token.** A service-account token whose role can list and delete only External users under the path `stackwatch/`. Whether Authentik's permissions can be narrowed to that path and user type is unverified; WP2's deployment verification checks it. If they can't, the token can delete any non-superuser account, and N3 must be decided on that basis.
   - **Where the token lives.** A SOPS-encrypted Secret mounted only into the CronJob's pod.
   - **Production only.** The CronJob and its token Secret exist only in the production overlay of the GitOps repository; staging has neither. Staging's tester accounts on the shared identity instance (N1, option a) are protected by the exclusion below.
-  - **What it does.** It lists External users under `stackwatch/`, drops members of `stackwatch-admins` and of the staging tester group, and drops any account created in the last 24 hours (a sign-up still in progress). It matches the rest to the app's subjects for the configured production issuer only (which Authentik API field carries the issued `sub` is a WP2 lab check). The remainder are candidates for deletion.
+  - **What it does.** It lists External users under `stackwatch/`, drops members of `stackwatch-admins` and of the staging tester group, and drops any account created in the last 24 hours (a sign-up still in progress). It matches the rest to the app's subjects for the configured production issuer only (which Authentik API field carries the issued `sub` is a WP2 deployment verification check). The remainder are candidates for deletion.
   - **Circuit breaker.** The run aborts with no deletions if the app's subject list for the configured issuer is empty, if it is more than 10% smaller than at the last completed run, or if candidates exceed the larger of 5 and 2% of External users under `stackwatch/`. A wrong or empty view after a restore, a changed issuer or a changed subject mode all show up as one of these.
   - **Dry runs.** The first two runs, and the first run after any change to its configuration (issuer, scope, excluded groups, thresholds, token or image), only count and delete nothing; the job compares a fingerprint of its configuration with the last run's. The restore runbook suspends the CronJob, and it resumes only after a dry run whose counts the admin has checked.
   - **Record and alert.** Every run writes its counts to `ops.job_run` (subjects, External users, excluded, candidates, deleted, dry run or not, outcome). An abort is recorded as `aborted` and reaches Erich through the operator-alerting route. Logs carry counts only.
@@ -562,7 +571,7 @@ From [10](research/10-testing-and-ci.md), with the requirements it placed on thi
 
 | Item | When or trigger |
 | --- | --- |
-| Approve, the GitHub App and its key | After Erich decides D4, D41 and D45 and the admin MFA lab test passes |
+| Approve, the GitHub App and its key | After Erich decides D4, D41 and D45 and the admin MFA check passes at deployment verification |
 | Web push | v1.1 |
 | Maven, NuGet, RubyGems, Packagist version checks | When comparators exist; "Not checked yet" meanwhile |
 | Yarn and pnpm lockfiles; npm range evaluation | v1.1 at the earliest |
@@ -580,7 +589,7 @@ From [10](research/10-testing-and-ci.md), with the requirements it placed on thi
 | --- | --- | ---: | ---: | ---: |
 | WP0 CI foundation | SHA-256 smoke run, workflows, `ci-gate`, cargo-deny with the RUSTSEC exception, zizmor, CodeQL, pinning | 8 | 14 | 24 |
 | WP1 App skeleton | Workspace, config, three roles, middleware stack, headers and CSP, rate-limit key extractor, health and metrics, error pages, 404 rule, `set_ignore_missing` and `/readyz` | 16 | 27 | 41 |
-| WP2 Identity instance | Authentik deploy and database, blueprints, three sources, enrollment, brand, path blocks, agents client, backups and restore, lab tests (forwarded headers, path normalisation, admin MFA, logout with `client_id`) | 20 | 33 | 51 |
+| WP2 Identity instance | Authentik handoff spec (deployment, database, blueprints) and verification of the results Erich's infrastructure agent returns, three sources, enrollment, brand, path blocks, agents client, backups and restore, deployment verification checks (forwarded headers, path normalisation, admin MFA, logout with `client_id`) | 20 | 33 | 51 |
 | WP3 App sign-in | OIDC client, sessions, the `SessionStore` wrapper that keeps `session_owner` in step and a check of the store's ID lifecycle, callback, logout page, email verification, timeouts, step-up | 18 | 29 | 45 |
 | WP4 UI shell | Stylesheet additions, fonts, layout, navigation, theme switch, components, htmx config and focus script | 20 | 32 | 48 |
 | WP5 Tenancy | Schemas and roles (including `sw_orphan` and its view), `TEMP` revoked, RLS, named `security definer` functions with pinned `search_path` and their tests (including the temporary-table shadowing test), audit-event rewrite on deletion, teams, invites, roles UI, audit events, isolation tests, the 5,000-item performance check | 24 | 37 | 56 |
@@ -592,14 +601,14 @@ From [10](research/10-testing-and-ci.md), with the requirements it placed on thi
 | WP11 Account | Export, deletion and sign out everywhere, unenrollment hand-off, "About our data", the orphan-check CronJob with its circuit breaker, dry runs and runbook entry | 12 | 19 | 30 |
 | WP12 PWA | Manifest, service worker, offline page, logout purge, installed sign-in check | 6 | 12 | 20 |
 | WP13 Agents page | Definitions loader, own role and schema, admin gate, Claude client and SSE relay, chat, `propose_change` and allow-list, proposal review, audit, budget and kill switch, prompt-injection evaluation set | 30 | 50 | 78 |
-| WP14 Hosting and delivery | Namespaces and policies, three Deployments, agents host route, app database, SOPS, Dockerfile, release workflow and attestation, promotion App, Flux and migration Job, rollback test, staging, operator alerting launch gate, primary backup store and the off-site copy encrypted before upload and write-once (its credential cannot delete or overwrite copies: object lock, append-only key or versioning with at least 30 days' retention; the primary-store credential it holds is read-only), restore drill, phase 0 cluster checks, pinned login-host address and egress IP audit, runbook | 38 | 60 | 90 |
+| WP14 Hosting and delivery | Writes and verifies the deployment handoff file (Erich's infrastructure agent deploys it): namespaces and policies, three Deployments, agents host route, app database, SOPS, Dockerfile, release workflow and attestation, promotion App, Flux and migration Job, rollback test, staging, operator alerting launch gate, primary backup store and the off-site copy encrypted before upload and write-once (its credential cannot delete or overwrite copies: object lock, append-only key or versioning with at least 30 days' retention; the primary-store credential it holds is read-only), restore drill, phase 0 cluster checks, pinned login-host address and egress IP audit, runbook | 38 | 60 | 90 |
 | WP15 End-to-end and accessibility | Playwright with mock OIDC, journeys, axe in all themes, keyboard paths, manual pass | 20 | 32 | 48 |
 | WP16 Security fixes and release | Fixes from the security review, README and user help, release handoff package | 12 | 20 | 32 |
 | WP17 KEV product-map curation | Seed the curated vendor and product map, review generic names, document the review process | 8 | 14 | 24 |
 | WP18 Coordination and QA loops | Planning, reviews, rework from QA; about 10% of the rest | 36 | 59 | 90 |
 | **Total** | | **400** | **645** | **993** |
 
-**Planning figure: about 774 hours** (likely plus 20% contingency, because Rust and Authentik are new to DIO and several behaviours are unverified until the lab tests run). After the loop 2 and loop 4 fixes below, about 112 hours of contingency remain.
+**Planning figure: about 774 hours** (likely plus 20% contingency, because Rust and Authentik are new to DIO and several behaviours are unverified until the deployment checks run). After the loop 2 and loop 4 fixes below, about 112 hours of contingency remain.
 
 **How revision 2 reached 645 likely hours.** Each review change was costed on its own:
 
@@ -635,22 +644,22 @@ The architecture review accepted 645 likely and about 774 planning at loop 2. We
 
 | Phase | Work packages | Exit |
 | --- | --- | --- |
-| 0. Foundations | WP0, the lab parts of WP2, the cluster checks in WP14 | SHA-256 smoke run green, or the D36 exit rule triggered; network policy enforcement proven; login host resolves to its public address; egress IP audit done; forwarded headers, path rules and logout variant tested; admin MFA lab result known; monitoring and log store confirmed |
+| 0. Foundations | WP0, the deployment verification checks of WP2, the cluster checks in WP14 | SHA-256 smoke run green, or the D36 exit rule triggered; network policy enforcement proven; login host resolves to its public address; egress IP audit done; forwarded headers, path rules and logout variant tested; admin MFA result known at deployment verification; monitoring and log store confirmed |
 | 1. MVP on staging | WP1, WP2, WP3, WP4, WP5, WP6, WP7, WP8, WP9, WP11, WP14, WP17 | Sign in, build and re-import a stack, get correct findings and link-only alerts, delete the account, on staging; **operator alerts reach Erich and the dead-man's switch works**; rollback test and restore drill pass |
 | 2. Complete v1 | WP10, WP12, WP13, WP15 | All v1 scope on staging with the test suite green |
-| 3. Launch | WP16, WP18; security review (P09 step 14), final QA (step 18), P10 | Attorney-reviewed policy and terms; P42 approvals; Erich's production approval; DNS records live |
-| Later | Approve | Lab proof and Erich's decisions D4, D41, D45 |
+| 3. Launch | WP16, WP18; security review (P09 step 14), final QA (step 18), P10 | Attorney-reviewed policy and terms; P42 approvals; Erich's production approval (P10); DNS records live. DIO writes and verifies the handoff and Erich's infrastructure agent deploys |
+| Later | Approve | Admin MFA verified at deployment, and Erich's decisions D4, D41, D45 |
 
 ## >_ Decisions for Erich: our recommendations
 
-D-numbers are this document's numbering of the [index](README.md#_-decisions-for-erich) rows, in the index's order. "Agree" means we agree with the note's recommendation. "Needed by": **Build start** blocks the first code; a work package (WP) blocks that package; **Staging** or **Launch** block those gates; **Not blocking** means the architecture assumes the recommendation and a different answer is a small change.
+D-numbers are this document's numbering of the [index](README.md#_-decisions-for-erich) rows, in the index's order. "Agree" means we agree with the note's recommendation. "Needed by": **Build start** blocks the first code; a work package (WP) blocks that package; **Staging** or **Launch** block those gates; **Not blocking** means the architecture assumes the recommendation and a different answer is a small change. **Deployment verification** blocks the phase 0 checks, which run against the actual deployment, not a lab, from the deployment handoff (see [sprint-plan](sprint-plan.md)).
 
 | # | Decision | Our recommendation | Agree? | Needed by |
 | --- | --- | --- | --- | --- |
 | D1 | Microsoft Entra tenant | `common`; throwaway tenants hit the low quotas for unverified accounts | Agree | Launch |
 | D2 | Upstream email | Discard on all three sources; the app does not request the `email` scope and verifies its own | Agree | Not blocking |
 | D3 | Admin route | Separate route plus a deny-list, tested against normalisation variants | Agree | Staging |
-| D4 | Admin MFA for the Agents page | (a) once the lab proves it. Approve is not built in v1, so this is needed only for Approve | Agree | Approve (after v1) |
+| D4 | Admin MFA for the Agents page | Admin MFA gates the v1 Agents admin session (the `stackwatch-admins` group and the WebAuthn MFA entry in `amr`), and Approve later. It is verified at deployment: Erich decided on 2026-12-02 to run the phase 0 checks against the actual deployment, not a lab. If MFA is not assured there, Erich decides a fallback: (a) passwordless WebAuthn for the admin account; (b) Pangolin sign-in with enforced MFA plus a written risk acceptance, which accepting is Erich's decision; or (c) the Agents page out of v1 | Verify at deployment. If it is not assured, fallback (a) is recommended; accepting (b)'s risk is Erich's decision | Deployment verification |
 | D5 | CAPTCHA at launch | None at launch; quotas and a monthly new-account count first; add one if abuse shows, preferring a self-hostable script | Note had none; ours | Not blocking |
 | D6 | Mail for the identity instance | None until needed; nothing goes to the public from it, and its egress has no mail port | Note had none; ours | Not blocking |
 | D7 | Patch commitment for the identity instance | Accept 72 hours; DevOps prepares the GitOps pull request the same day; a standing approval for Authentik security patches after a staging check | Agree, plus standing approval | Launch |
@@ -703,7 +712,7 @@ D-numbers are this document's numbering of the [index](README.md#_-decisions-for
 | --- | --- | --- | --- | --- |
 | N1 | Staging hostname and sign-in | (a) a staging application in the StackWatch identity instance, bound to the admin and a tester group, behind Pangolin login; (b) staging against the mock OIDC server only; (c) a second identity instance | (a). Erich names the hostname and creates its DNS record | Staging |
 | N2 | Agents page hostname, sign-in and residual risk | (a) the `agents` Deployment on its own hostname behind Pangolin login, with a second OIDC client bound to `stackwatch-admins`, egress to published ranges only; the residual risks are an Anthropic key in a pod reachable behind Pangolin login, bounded by the workspace spend limit, and a lag of up to 12 hours (15 minutes if idle) before removing someone from `stackwatch-admins` takes effect, because the pod has no Authentik token to re-check groups per request; (b) no public route, reached by port-forward only; (c) leave the Agents page out of v1 | (a). Erich names the hostname. Adding a second client to the identity instance is the review [04-identity-setup](research/04-identity-setup.md) asks for any new application | WP13 |
-| N3 | Authentik account left behind after deletion | All options use the same narrowly scoped token (list and delete External users under `stackwatch/`; whether Authentik can narrow it that far is a WP2 lab check). (a) The weekly orphan-check CronJob described under deployment, production only, with its circuit breaker and dry runs: gap up to 7 days after an abandoned unenrollment; the token sits in a pod with no inbound path. (b) The same check monthly: gap up to about 31 days. (c) Web deletes the Authentik account itself at deletion: no gap, but the token sits in the internet-facing web pod, so a web compromise gets the token's full blast radius (list and delete StackWatch identity records). (d) Erich runs the check by hand from his workstation: no token in the cluster, but it depends on him remembering. If the lab shows the token can't be narrowed, (c) gets worse and (a) still keeps the token out of web | (a). Policy wording, **pending the WP2 lab check** that usernames are generated and that no upstream email is stored ([04-identity-setup](research/04-identity-setup.md) proposes both and leaves generated usernames unverified): "If you close your account but leave before the last confirmation step, the sign-in record our identity service holds for you (a generated username, your name from your sign-in provider and that provider's account ID; no email address) is deleted within 7 days." | Launch |
+| N3 | Authentik account left behind after deletion | All options use the same narrowly scoped token (list and delete External users under `stackwatch/`; whether Authentik can narrow it that far is a WP2 deployment verification check). (a) The weekly orphan-check CronJob described under deployment, production only, with its circuit breaker and dry runs: gap up to 7 days after an abandoned unenrollment; the token sits in a pod with no inbound path. (b) The same check monthly: gap up to about 31 days. (c) Web deletes the Authentik account itself at deletion: no gap, but the token sits in the internet-facing web pod, so a web compromise gets the token's full blast radius (list and delete StackWatch identity records). (d) Erich runs the check by hand from his workstation: no token in the cluster, but it depends on him remembering. If the deployment verification shows the token can't be narrowed, (c) gets worse and (a) still keeps the token out of web | (a). Policy wording, **pending the WP2 deployment verification check** that usernames are generated and that no upstream email is stored ([04-identity-setup](research/04-identity-setup.md) proposes both and leaves generated usernames unverified): "If you close your account but leave before the last confirmation step, the sign-in record our identity service holds for you (a generated username, your name from your sign-in provider and that provider's account ID; no email address) is deleted within 7 days." | Launch |
 | N4 | Audit record after deletion | (a) keep the deleted user's audit events with the user ID replaced by a peppered hash, for 13 months, then delete; (b) delete all of the user's audit events at deletion, which loses the record of what they did in shared teams; (c) keep them with the raw user ID, which we advise against | (a). Policy wording: "When you delete your account, we keep a record that it was deleted and of the changes it made in shared teams, without your name or email address, for 13 months." | WP11 |
 | N5 | Alert email content | (a) link-only: a count, the highest status word and a sign-in link, naming no item, version or stack; (b) item and finding names in the email, which sends stack details to the mail provider and makes the privacy claims in this document false | (a) | WP9 |
 | N6 | Review load on the only code owner | (a) keep one code owner, with two fixed review windows a week and small pull requests; (b) add a second code owner, who would also be able to approve production-bound code | (a) for v1; revisit if reviews hold the build up for more than a week | Build start |
@@ -735,7 +744,7 @@ D-numbers are this document's numbering of the [index](README.md#_-decisions-for
 | RLS helper functions are slow on large stacks | Slow findings pages | Measure at 5,000 items in WP5; fallback copies `team_id` to child tables | Back-end and API engineer |
 | Curated KEV map coverage is thin | Product-level KEV alerts miss products users type | WP17 seeds it; unmatched items say so; extend from user searches | Data engineer |
 | Admin MFA cannot be proven in Authentik | Approve stays out | Already the v1 position; a second factor in StackWatch is a later option for Erich | Platform and DevOps engineer |
-| Pangolin forwarded headers and path normalisation untested | Rate limits on the wrong key; admin paths reachable | Phase 0 lab tests; separate admin route regardless | Platform and DevOps engineer |
+| Pangolin forwarded headers and path normalisation untested | Rate limits on the wrong key; admin paths reachable | Phase 0 deployment verification; separate admin route regardless | Platform and DevOps engineer |
 | Home egress address is trusted somewhere | A compromised pod reaches a service that trusts the home address | Phase 0 egress IP audit; remove the entries or give StackWatch its own egress; Erich's acceptance (N7) | Platform and DevOps engineer; Erich (accept) |
 | SHA-256 repository breaks a CI or bot step | Pipeline gaps | Smoke run first; the D36 exit rule | QA and test automation engineer |
 | Sign-in inside the installed PWA fails on iOS or Android | Installed app unusable | Test first in WP12; adjust `scope` or open sign-in in the browser | Mobile developer |
@@ -748,7 +757,7 @@ D-numbers are this document's numbering of the [index](README.md#_-decisions-for
 | Retention periods (logs, alert history, backups, audit) | Privacy policy can't be written | Proposals above and N4; Erich decides as a privacy matter | Erich; security and compliance specialist |
 | Vendor approvals (MDN, mail, Anthropic, DNS resolver; the off-site backup store, log store and heartbeat and uptime service if third-party) | Staging blocked | P42 before staging | Security and compliance specialist |
 | No suitable Rust DNS resolver crate with DNS-over-TLS or DNS-over-HTTPS | Site verification falls back to the cluster resolver, which would reopen internal-name probing | Assess ring; choose and test the crate when the lockfile is cut in WP10; if none fits, site grading waits rather than use the cluster resolver | Back-end and API engineer |
-| The orphan-check token can't be scoped to `stackwatch/` External users | A leaked token could delete any non-superuser identity account | WP2 lab check before the CronJob is deployed; N3 is decided on the result | Platform and DevOps engineer; Erich (decide) |
+| The orphan-check token can't be scoped to `stackwatch/` External users | A leaked token could delete any non-superuser identity account | WP2 deployment verification before the CronJob is deployed; N3 is decided on the result | Platform and DevOps engineer; Erich (decide) |
 | Notes still say otherwise on settled points (03 logout and one pod, 10 `/agents` status, 02 tenant model, `deleted_at` and `range_overlap`, 08 sign-in buttons, invite email and Approve) | Builders follow the wrong note | Note owners update their notes after this document passes review | Each note's author role |
 
 ## >_ Loop 4 change ledger
