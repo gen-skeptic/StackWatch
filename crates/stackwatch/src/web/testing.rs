@@ -5,50 +5,52 @@
 //! anonymous, user A, user B, admin:
 //!
 //! ```ignore
-//! run_matrix(&app, &[Case::get("/stacks/1", [303, 200, 404, 404])]).await;
+//! run_matrix(&app, &[Case::get("/stack/1", [303, 200, 404, 404])]).await;
 //! ```
 //!
 //! The actor is injected as an in-process request extension, exactly where the
-//! session loader will put the real one. Use [`assert_identical`] for the
-//! 404 rule: status, headers and body must all match.
+//! session loader will put the real one. Every 404 is compared with an
+//! unknown path using the same request method, body, headers and actor.
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::Request;
-use axum::http::{HeaderMap, Method, StatusCode};
-use axum::middleware::{Next, from_fn};
-use axum::response::Response;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use tower::ServiceExt;
 
 use super::authz::{Principal, UserId};
 
 pub const USER_A: UserId = UserId(1);
 pub const USER_B: UserId = UserId(2);
-pub const ADMIN: UserId = UserId(100);
+const ADMIN: UserId = UserId(100);
+const UNKNOWN_PATH: &str = "/__unknown_matrix_path";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
     Anonymous,
-    UserA,
-    UserB,
-    Admin,
+    User(UserId),
+    Admin(UserId),
 }
 
 /// Matches the order of the `expect` arrays in [`Case`].
-pub const ACTORS: [Actor; 4] = [Actor::Anonymous, Actor::UserA, Actor::UserB, Actor::Admin];
+const ACTORS: [Actor; 4] = [
+    Actor::Anonymous,
+    Actor::User(USER_A),
+    Actor::User(USER_B),
+    Actor::Admin(ADMIN),
+];
 
 impl Actor {
-    pub fn principal(self) -> Principal {
+    fn principal(self) -> Option<Principal> {
         match self {
-            Actor::Anonymous => Principal::Anonymous,
-            Actor::UserA => Principal::User(USER_A),
-            Actor::UserB => Principal::User(USER_B),
-            Actor::Admin => Principal::Admin(ADMIN),
+            Actor::Anonymous => None,
+            Actor::User(id) => Some(Principal::test_user(id)),
+            Actor::Admin(id) => Some(Principal::test_admin(id)),
         }
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
@@ -56,48 +58,74 @@ pub struct Reply {
 }
 
 pub struct Case {
-    pub method: Method,
-    pub path: &'static str,
-    /// Expected status for anonymous, user A, user B, admin.
-    pub expect: [u16; 4],
+    method: Method,
+    path: &'static str,
+    headers: HeaderMap,
+    body: &'static str,
+    expect: Vec<(Actor, u16)>,
 }
 
 impl Case {
+    /// Expected status for anonymous, user A, user B and admin, in that order.
     pub fn new(method: Method, path: &'static str, expect: [u16; 4]) -> Self {
         Self {
             method,
             path,
-            expect,
+            headers: HeaderMap::new(),
+            body: "",
+            expect: ACTORS.into_iter().zip(expect).collect(),
         }
     }
 
     pub fn get(path: &'static str, expect: [u16; 4]) -> Self {
         Self::new(Method::GET, path, expect)
     }
+
+    pub fn hidden(method: Method, path: &'static str) -> Self {
+        Self::new(method, path, [404; 4])
+    }
+
+    pub fn with_body(mut self, body: &'static str) -> Self {
+        self.body = body;
+        self
+    }
+
+    pub fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.headers.append(name, value);
+        self
+    }
+
+    pub fn with_actor(mut self, actor: Actor, expect: u16) -> Self {
+        self.expect.push((actor, expect));
+        self
+    }
+
+    fn request(&self, path: &str) -> Request {
+        let mut request = Request::builder()
+            .method(self.method.clone())
+            .uri(path)
+            .body(Body::from(self.body))
+            .unwrap();
+        *request.headers_mut() = self.headers.clone();
+        request
+    }
 }
 
 /// Sends one request as `actor` through a clone of `router`.
 pub async fn send(router: &Router, actor: Actor, method: Method, path: &str) -> Reply {
-    let principal = actor.principal();
-    let router = router
-        .clone()
-        .layer(from_fn(move |mut req: Request, next: Next| async move {
-            if principal != Principal::Anonymous {
-                req.extensions_mut().insert(principal);
-            }
-            let response: Response = next.run(req).await;
-            response
-        }));
-    let response = router
-        .oneshot(
-            Request::builder()
-                .method(method)
-                .uri(path)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .body(Body::empty())
         .unwrap();
+    send_request(router, actor, request).await
+}
+
+pub async fn send_request(router: &Router, actor: Actor, mut request: Request) -> Reply {
+    if let Some(principal) = actor.principal() {
+        request.extensions_mut().insert(principal);
+    }
+    let response = router.clone().oneshot(request).await.unwrap();
     let (parts, body) = response.into_parts();
     let body = to_bytes(body, 256 * 1024).await.unwrap().to_vec();
     Reply {
@@ -111,15 +139,24 @@ pub async fn send(router: &Router, actor: Actor, method: Method, path: &str) -> 
 pub async fn run_matrix(router: &Router, cases: &[Case]) {
     let mut failures = Vec::new();
     for case in cases {
-        for (actor, want) in ACTORS.into_iter().zip(case.expect) {
-            let got = send(router, actor, case.method.clone(), case.path)
-                .await
-                .status;
-            if got.as_u16() != want {
+        for &(actor, want) in &case.expect {
+            let got = send_request(router, actor, case.request(case.path)).await;
+            if got.status.as_u16() != want {
                 failures.push(format!(
-                    "{} {} as {actor:?}: expected {want}, got {got}",
-                    case.method, case.path
+                    "{} {} as {actor:?}: expected {want}, got {}",
+                    case.method, case.path, got.status
                 ));
+            }
+            if got.status == StatusCode::NOT_FOUND {
+                let unknown = send_request(router, actor, case.request(UNKNOWN_PATH)).await;
+                if got != unknown {
+                    failures.push(format!(
+                        "{} {} as {actor:?}: 404 differs from the unknown path (status {}, headers {}, body {})",
+                        case.method, case.path,
+                        got.status == unknown.status, got.headers == unknown.headers,
+                        got.body == unknown.body
+                    ));
+                }
             }
         }
     }

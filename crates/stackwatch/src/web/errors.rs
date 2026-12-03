@@ -55,13 +55,18 @@ pub fn server_error() -> Response {
     page(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Something went wrong on our side",
-        "We could not finish that. Nothing was changed. Try again in a moment.",
+        "We could not finish that. Try again in a moment.",
     )
 }
 
-/// Fallback handler for paths no route matches.
-pub async fn unknown_path() -> Response {
-    not_found()
+#[derive(Clone)]
+struct DeliberateError;
+
+/// Keep a handler's intentionally rendered error through the shared stack.
+/// Use only for responses whose body and headers are safe to expose.
+pub fn deliberate_error(mut response: Response) -> Response {
+    response.extensions_mut().insert(DeliberateError);
+    response
 }
 
 fn page(status: StatusCode, title: &str, message: &str) -> Response {
@@ -82,34 +87,44 @@ fn page(status: StatusCode, title: &str, message: &str) -> Response {
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+    deliberate_error(response)
 }
 
-/// Replaces framework-made error responses (an empty `405`, the timeout's
-/// `408`) with a page. A response that already has a `Content-Type` was made
-/// on purpose by a handler and passes through, so a later JSON error stays
-/// JSON.
+/// Canonicalizes every 404 and replaces unmarked errors with generic pages.
+/// Framework rejections can carry input or implementation details in their
+/// body and headers. Only status-specific protocol headers are kept.
 pub async fn error_pages(req: Request, next: Next) -> Response {
     let response = next.run(req).await;
     let status = response.status();
-    let is_error = status.is_client_error() || status.is_server_error();
-    if !is_error || response.headers().contains_key(header::CONTENT_TYPE) {
+    if status == StatusCode::NOT_FOUND {
+        return not_found();
+    }
+    if !(status.is_client_error() || status.is_server_error())
+        || response.extensions().get::<DeliberateError>().is_some()
+    {
         return response;
     }
-    let allow = response.headers().get(header::ALLOW).cloned();
     let mut replacement = match status {
-        StatusCode::NOT_FOUND => not_found(),
         StatusCode::FORBIDDEN => AppError::Forbidden.into_response(),
         s if s.is_server_error() => server_error(),
         s => page(
             s,
             "We could not finish that",
-            "That request was not accepted. Nothing was changed.",
+            "That request was not accepted.",
         ),
     };
     *replacement.status_mut() = status;
-    if let Some(allow) = allow {
-        replacement.headers_mut().insert(header::ALLOW, allow);
+    let retained_header = match status {
+        StatusCode::METHOD_NOT_ALLOWED => Some(header::ALLOW),
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => {
+            Some(header::RETRY_AFTER)
+        }
+        _ => None,
+    };
+    if let Some(name) = retained_header {
+        for value in response.headers().get_all(&name) {
+            replacement.headers_mut().append(&name, value.clone());
+        }
     }
     replacement
 }
