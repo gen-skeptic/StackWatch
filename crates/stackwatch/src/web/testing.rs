@@ -20,9 +20,9 @@ use tower::ServiceExt;
 use super::authz::{Principal, UserId};
 use super::stack::HardenedRouter;
 
-pub const USER_A: UserId = UserId(1);
-pub const USER_B: UserId = UserId(2);
-const ADMIN: UserId = UserId(100);
+pub const USER_A: UserId = UserId(uuid::Uuid::from_u128(1));
+pub const USER_B: UserId = UserId(uuid::Uuid::from_u128(2));
+const ADMIN: UserId = UserId(uuid::Uuid::from_u128(100));
 const UNKNOWN_PATH: &str = "/__unknown_matrix_path";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
