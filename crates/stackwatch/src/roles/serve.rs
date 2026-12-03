@@ -23,6 +23,12 @@ pub fn app(state: PublicState) -> HardenedRouter {
             Access::Public,
             "/assets/{*path}",
             get(crate::assets::serve_asset),
+        )
+        // No icon yet (and no Dautel mark); a real one can come with SW-029.
+        .route(
+            Access::Public,
+            "/favicon.ico",
+            get(|| async { axum::http::StatusCode::NO_CONTENT }),
         );
     harden(routes, state.csp())
 }
@@ -44,6 +50,19 @@ mod tests {
     use super::*;
     use crate::roles::testing::public_state;
     use crate::web::testing::{Actor, Case, USER_A, assert_identical, run_matrix, send};
+
+    #[tokio::test]
+    async fn favicon_is_204_for_now() {
+        let reply = send(
+            &app(public_state()),
+            Actor::Anonymous,
+            Method::GET,
+            "/favicon.ico",
+        )
+        .await;
+        assert_eq!(reply.status, axum::http::StatusCode::NO_CONTENT);
+        assert!(reply.body.is_empty());
+    }
 
     #[tokio::test]
     async fn serves_the_security_headers_and_a_404_for_unknown_paths() {

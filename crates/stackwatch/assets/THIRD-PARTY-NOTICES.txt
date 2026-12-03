@@ -1,15 +1,15 @@
-Third-party notices for the Stack Watch stylesheet and fonts
+Third-party notices for the StackWatch stylesheet and fonts
 ============================================================
 
-Stack Watch is MIT licensed (see LICENSE in the repository). The stylesheet
+StackWatch is MIT licensed (see LICENSE in the repository). The stylesheet
 uses the token names of the Dautel Design System and is released under the
 same MIT licence (decision D19). The Dautel name and logos are not licensed
-for reuse, and no Dautel mark is part of Stack Watch.
+for reuse, and no Dautel mark is part of StackWatch.
 
 Fonts (decision D20)
 --------------------
 
-Manrope (fonts/manrope-*.woff2): Copyright 2019 The Manrope Project Authors.
+Manrope (fonts/manrope-*.woff2): Copyright 2018 The Manrope Project Authors.
 JetBrains Mono (fonts/jetbrains-mono-*.woff2): Copyright 2020 The JetBrains
 Mono Project Authors.
 
@@ -21,7 +21,7 @@ Reserved Font Name is declared. The fonts are not sold on their own.
 Catppuccin palette values
 -------------------------
 
-The color values in `stackwatch-prototype.css` (Catppuccin Mocha and Latte) come from the Catppuccin project, https://github.com/catppuccin/catppuccin.
+The color values in `stackwatch.css` (Catppuccin Mocha and Latte) come from the Catppuccin project, https://github.com/catppuccin/catppuccin.
 
 MIT License
 
