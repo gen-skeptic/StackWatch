@@ -7,8 +7,9 @@ fn main() {
     println!("cargo:rerun-if-changed=../../migrations");
     println!("cargo:rerun-if-changed=assets/stackwatch.css");
 
-    let mut stylesheet =
-        fs::read_to_string("assets/stackwatch.css").expect("read the StackWatch stylesheet");
+    let mut stylesheet = fs::read_to_string("assets/stackwatch.css")
+        .expect("read the StackWatch stylesheet")
+        .replace("\r\n", "\n");
     let (_, latte) = stylesheet
         .split_once("[data-theme=\"latte\"] {\n")
         .expect("find the Latte token block");
