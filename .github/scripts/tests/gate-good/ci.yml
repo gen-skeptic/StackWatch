@@ -1,0 +1,16 @@
+name: t
+jobs:
+  a:
+    runs-on: x
+    steps:
+      - run: true
+  b:
+    runs-on: x
+    steps:
+      - run: true
+  ci-gate:
+    if: always()
+    needs: [a, b]
+    runs-on: x
+    steps:
+      - run: true

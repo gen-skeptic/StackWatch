@@ -38,8 +38,8 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 1
 fi
 
-flow_re='[{,][[:space:]]*uses:[[:space:]]'
-block_re='^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.*)$'
+flow_re='[{,][[:space:]]*["'"'"']?uses["'"'"']?[[:space:]]*:'
+block_re='^[[:space:]]*(-[[:space:]]+)?["'"'"']?uses["'"'"']?[[:space:]]*:[[:space:]]*(.*)$'
 digest_re='@sha256:[0-9a-f]{64}$'
 sha_re='@([0-9a-f]{40}|[0-9a-f]{64})$'
 

@@ -65,7 +65,7 @@ jobs:
       # F2: the D18 exception expires on 2027-03-01 (review task E19).
       - name: D18 exception expiry
         run: |
-          if [ "$(date -u +%F)" '>' "2027-02-28" ] && grep -Eq '^[[:space:]]*\{[[:space:]]*id[[:space:]]*=[[:space:]]*"RUSTSEC-2023-0071"' deny.toml; then
+          if [ "$(date -u +%F)" '>' "2027-02-28" ] && grep -v '^[[:space:]]*#' deny.toml | grep -q 'RUSTSEC-2023-0071'; then
             echo "::error file=deny.toml::The RUSTSEC-2023-0071 exception (D18) reached its review date, 2027-03-01. Erich decides on extension (task E19); remove the entry or record a new date."
             exit 1
           fi
@@ -95,7 +95,9 @@ jobs:
     permissions:
       contents: read
     # Tool pins (R1b): each release binary is checked against a pinned SHA-256
-    # and verified with `gh attestation verify` against the upstream repository.
+    # and verified with `gh attestation verify`, pinned to the upstream release
+    # workflow (and, for actionlint, the release tag). See
+    # docs/runbook/ci-supply-chain-pins.md for the cooldown rule and dates.
     # Cooldown rule: do not pin a new tool or action version until it has been
     # published for at least 7 days; record the release date in the pull request.
     # cargo-deny stays checksum-only (its releases carry no attestation; the
@@ -119,7 +121,12 @@ jobs:
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum --check -
-          gh attestation verify actionlint.tar.gz --repo rhysd/actionlint
+          # Prints the signer as evidence; an empty or failed verify fails the step.
+          gh attestation verify actionlint.tar.gz --repo rhysd/actionlint \
+            --signer-workflow rhysd/actionlint/.github/workflows/release.yaml \
+            --source-ref "refs/tags/v${ACTIONLINT_VERSION}" \
+            --deny-self-hosted-runners --format json \
+            | jq -er '.[0].verificationResult.signature.certificate | "attested by \(.sourceRepositoryURI) \(.sourceRepositoryRef) via \(.githubWorkflowRef)"'
           tar -xzf actionlint.tar.gz actionlint
           ./actionlint -color
       - name: hadolint
@@ -130,7 +137,11 @@ jobs:
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o hadolint \
             "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
           echo "${HADOLINT_SHA256}  hadolint" | sha256sum --check -
-          gh attestation verify hadolint --repo hadolint/hadolint
+          # Built from master upstream, so no --source-ref.
+          gh attestation verify hadolint --repo hadolint/hadolint \
+            --signer-workflow hadolint/hadolint/.github/workflows/release.yml \
+            --deny-self-hosted-runners --format json \
+            | jq -er '.[0].verificationResult.signature.certificate | "attested by \(.sourceRepositoryURI) \(.sourceRepositoryRef) via \(.githubWorkflowRef)"'
           chmod +x hadolint
           ./hadolint --version
           mapfile -t files < <(find . -path ./target -prune -o \( -name 'Dockerfile' -o -name 'Dockerfile.*' -o -name '*.Dockerfile' \) -type f -print)
@@ -150,6 +161,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Self-test the guard scripts
+        run: bash .github/scripts/selftest.sh
       - run: .github/scripts/check-pinned-actions.sh
   # Static analysis of the workflows themselves (SW-004).
   zizmor:
