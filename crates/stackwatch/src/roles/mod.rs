@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::middleware::from_fn_with_state;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
@@ -25,6 +26,7 @@ use tokio::sync::{oneshot, watch};
 use crate::clock::SharedClock;
 use crate::config::{BaseUrl, Config, Issuer};
 use crate::database::serving_pool;
+use crate::logging::request_completed;
 use crate::web::client_ip::TrustedProxies;
 use crate::web::internal::{self, InternalState, Metrics};
 use crate::web::stack::Edge;
@@ -170,7 +172,7 @@ pub async fn run(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let metrics = Arc::new(Metrics::default());
-    let (public, internal_listen, internal_router) = match config {
+    let (role, public, internal_listen, internal_router) = match config {
         Config::Serve(c) => {
             let state = PublicState {
                 clock,
@@ -180,6 +182,7 @@ pub async fn run(
                 metrics: metrics.clone(),
             };
             (
+                Role::Serve,
                 Some((c.common.listen, serve::app(state).into_router())),
                 c.internal_listen,
                 internal::app(InternalState {
@@ -198,6 +201,7 @@ pub async fn run(
                 metrics: metrics.clone(),
             };
             (
+                Role::Agents,
                 Some((c.common.listen, agents::app(state).into_router())),
                 c.internal_listen,
                 internal::app(InternalState {
@@ -208,6 +212,7 @@ pub async fn run(
             )
         }
         Config::Worker(c) => (
+            Role::Worker,
             None,
             c.common.listen,
             worker::app(WorkerState {
@@ -219,8 +224,11 @@ pub async fn run(
     };
 
     let internal_listener = TcpListener::bind(internal_listen).await?;
+    // Wrap the final routers so completions include canonical errors and probes.
+    let request_log = from_fn_with_state(role, request_completed);
+    let internal_router = internal_router.layer(request_log.clone());
     let public = match public {
-        Some((addr, router)) => Some((TcpListener::bind(addr).await?, router)),
+        Some((addr, router)) => Some((TcpListener::bind(addr).await?, router.layer(request_log))),
         None => None,
     };
     let primary_addr = public

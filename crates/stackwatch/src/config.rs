@@ -261,7 +261,7 @@ impl Config {
             Some(raw) => match raw.trim().parse::<SocketAddr>() {
                 Ok(addr) => Some(addr),
                 Err(_) => {
-                    problems.push(problem(LISTEN_ADDR, "must be an address like 0.0.0.0:8080"));
+                    problems.push(problem(LISTEN_ADDR, "must be an IP address with a port"));
                     None
                 }
             },
@@ -296,7 +296,7 @@ impl Config {
                     Err(_) => {
                         problems.push(problem(
                             INTERNAL_LISTEN_ADDR,
-                            "must be an address like 0.0.0.0:9091",
+                            "must be an IP address with a port",
                         ));
                         None
                     }

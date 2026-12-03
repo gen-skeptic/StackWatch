@@ -7,6 +7,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
+use serde_json::Value;
 use sqlx::migrate::{Migration, MigrationType, Migrator};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{ConnectOptions, PgPool, SqlSafeStr, query, query_scalar};
@@ -67,7 +68,26 @@ fn migrate(pool: &PgPool) -> Output {
 fn apply(pool: &PgPool) {
     let output = migrate(pool);
     assert!(output.status.success(), "{:?}", output.status);
-    assert_eq!(output.stderr, b"stackwatch migrate: complete\n");
+    migration_event(&output, "migrations_applied", "INFO");
+}
+
+fn migration_event(output: &Output, event: &str, level: &str) -> Value {
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = std::str::from_utf8(&output.stdout).unwrap();
+    let mut logs = stdout.lines();
+    let start: Value = serde_json::from_str(logs.next().unwrap()).unwrap();
+    assert_eq!(start["event"], "starting");
+    assert_eq!(start["role"], "migrate");
+    let finished: Value = serde_json::from_str(logs.next().unwrap()).unwrap();
+    assert_eq!(finished["event"], event);
+    assert_eq!(finished["role"], "migrate");
+    assert_eq!(finished["level"], level);
+    assert!(logs.next().is_none(), "{stdout}");
+    finished
 }
 
 #[sqlx::test(migrations = false)]
@@ -136,8 +156,8 @@ async fn dirty_history_blocks_readiness_and_the_job_checks_known_checksums(
     let output = migrate(&pool);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
-        output.stderr,
-        b"stackwatch migrate: database contains a partially applied migration\n"
+        migration_event(&output, "migration_failed", "ERROR")["reason"],
+        "database contains a partially applied migration"
     );
 
     query("DELETE FROM public._sqlx_migrations WHERE version = $1")
@@ -150,8 +170,8 @@ async fn dirty_history_blocks_readiness_and_the_job_checks_known_checksums(
     let output = migrate(&pool);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
-        output.stderr,
-        b"stackwatch migrate: database migration checksum does not match\n"
+        migration_event(&output, "migration_failed", "ERROR")["reason"],
+        "database migration checksum does not match"
     );
     Ok(())
 }

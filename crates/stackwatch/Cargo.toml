@@ -19,9 +19,13 @@ sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-toki
 time = { version = "0.3.55", features = ["formatting"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "net", "sync", "time"] }
 tower-http = { version = "0.7.1", default-features = false, features = ["catch-panic", "timeout"] }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json"] }
+uuid = { version = "=1.29.3", features = ["v7"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["form"] }
 futures-util = { version = "0.3", default-features = false }
+serde_json = "1.0"
 tokio = { version = "1.54.1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }

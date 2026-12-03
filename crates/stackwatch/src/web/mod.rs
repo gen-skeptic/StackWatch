@@ -5,8 +5,8 @@
 //!
 //! Request path, outermost first (see `docs/architecture.md`): security
 //! headers, error pages, panic catching, request timeout, then the role's
-//! routes with their [`authz::Access`] requirement. Request IDs and
-//! tracing arrive in SW-014; CSRF, body limits and rate limiting follow.
+//! routes with their [`authz::Access`] requirement. The listener logs
+//! completions around this stack. CSRF, body limits and rate limiting follow.
 
 pub mod authz;
 pub mod client_ip;
