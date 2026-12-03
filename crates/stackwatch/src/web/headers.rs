@@ -14,12 +14,22 @@ use axum::response::Response;
 const HSTS: &str = "max-age=31536000";
 const REFERRER_POLICY: &str = "strict-origin-when-cross-origin";
 
-/// Builds the CSP for a role whose sign-in host has the origin
-/// `login_origin` (scheme and host, no path, for example
-/// `https://login.example.test`). An origin that could inject a directive
+/// The origin (scheme and host) of an absolute URL, dropping any path.
+fn origin_of(url: &str) -> &str {
+    let after_scheme = url.find("://").map_or(0, |i| i + 3);
+    match url[after_scheme..].find('/') {
+        Some(i) => &url[..after_scheme + i],
+        None => url,
+    }
+}
+
+/// Builds the CSP for a role whose sign-in host is at `login_url` (the OIDC
+/// issuer, for example `https://login.example.test/application/o/app/`; only
+/// its origin is used). An origin that could inject a directive
 /// (whitespace, `;`, `,`, a quote) is left out, which only tightens
 /// `form-action` to `'self'`.
-pub fn content_security_policy(login_origin: &str) -> HeaderValue {
+pub fn content_security_policy(login_url: &str) -> HeaderValue {
+    let login_origin = origin_of(login_url);
     let safe = login_origin.is_ascii()
         && !login_origin
             .chars()
@@ -93,6 +103,17 @@ mod tests {
         assert!(csp.contains("frame-ancestors 'none'"));
         assert!(csp.contains("object-src 'none'"));
         assert!(csp.contains("form-action 'self' https://login.example.test;"));
+    }
+
+    #[test]
+    fn csp_uses_only_the_origin_of_the_issuer() {
+        let csp = content_security_policy("https://login.example.test/application/o/app/");
+        let csp = csp.to_str().unwrap();
+        assert!(
+            csp.contains("form-action 'self' https://login.example.test;"),
+            "{csp}"
+        );
+        assert!(!csp.contains("/application"), "{csp}");
     }
 
     #[test]
