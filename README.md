@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/readme/banner.png" alt="StackWatch: tell it what software you run, and it tells you when something becomes dangerous. Illustrative example of a stack with one exploited package, one product at end of life and one with no known issues, checked against CISA KEV, OSV.dev, endoflife.date and the MDN HTTP Observatory." width="100%">
+<img src="docs/assets/readme/banner.png" alt="StackWatch: tell it what software you run, and it tells you when something becomes dangerous. Example stack with one exploited package, one package with a known vulnerability and one product at end of life, checked against CISA KEV, OSV.dev, endoflife.date and the MDN HTTP Observatory." width="100%">
 
 <br>
 
-[![Status: preview](https://img.shields.io/badge/%3E__-preview_deploying-fab387?style=flat-square&labelColor=1e1e2e)](#_-status)
+[![Status: preview](https://img.shields.io/badge/%3E__-preview_deploying-89b4fa?style=flat-square&labelColor=1e1e2e)](#_-status)
 [![CI](https://img.shields.io/github/actions/workflow/status/gen-skeptic/StackWatch/ci.yml?branch=main&style=flat-square&labelColor=1e1e2e&label=CI)](.github/workflows/ci.yml)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-89b4fa?style=flat-square&labelColor=1e1e2e)](rust-toolchain.toml)
 [![Attested image](https://img.shields.io/badge/image-attested_%2B_SBOM-a6e3a1?style=flat-square&labelColor=1e1e2e)](.github/workflows/release.yml)
@@ -46,9 +46,9 @@ It's for small businesses, IT teams, homelabbers and developers who don't have a
 
 <img src="docs/assets/readme/architecture.png" alt="Diagram: people and the admin reach StackWatch through Pangolin on the VPS edge. In the homelab k3s cluster, in isolated namespaces, the web, agents and worker roles of one binary talk to PostgreSQL with row-level security per team; Authentik handles StackWatch-only sign-in; the worker reads the public data sources; backups are encrypted before they leave." width="100%">
 
-This is the approved design. [Status](#_-status) says which parts are built.
+This is the approved design. [Status](#_-status) says which parts are built. Where the Authentik instance runs is still to be decided.
 
-1. **One binary, three roles.** `web` serves the public pages, `worker` ingests the data sources, matches them and sends alerts, and `agents` serves the admin Agents page on its own host. Each role has its own database login and its own secrets.
+1. **One binary, three roles.** `web` (the `serve` command) serves the public pages, `worker` ingests the data sources, matches them and sends alerts, and `agents` serves the admin Agents page on its own host. Each role has its own database login and its own secrets.
 2. **Matching happens locally.** StackWatch downloads the public data in bulk and matches it against your stack on its own servers. Your package list is never sent to the data sources.
 3. **The database keeps teams apart.** Every query is scoped to your teams, and PostgreSQL row-level security is a second wall behind it.
 4. **Resources you can't see look like they don't exist.** Anything you aren't allowed to know about returns the same "not found" page as a path that doesn't exist.
@@ -102,7 +102,7 @@ The full list of what leaves StackWatch, and why, is in the architecture's "What
 
 - **One required check.** `ci-gate` passes only when every job passes: format, lint, tests, database tests, dependency policy, workflow lint, action pinning, the image build, workflow security scanning and CodeQL. A script makes sure no job is left out of it.
 - **Pinned and verified tools.** Every action is pinned to a full commit SHA. Downloaded tools are checked against pinned checksums, and the lint tools against their signed build records. New tool versions wait seven days before they are pinned.
-- **Dependency policy.** `cargo-deny` checks advisories, licenses, bans and sources daily and on every change. Known-risky YAML crates are banned, and the one accepted advisory exception is scoped and expires on a fixed date.
+- **Dependency policy.** `cargo-deny` checks advisories, licenses, bans and sources daily and on every change. Known-risky YAML crates are banned, and the one accepted advisory exception is scoped, and its acceptance ends on 2027-03-01, when it is reviewed.
 - **Protected `main`.** Changes land only through reviewed pull requests, and high-severity CodeQL findings block a merge.
 - **Attested releases.** Every release image carries build provenance and an SBOM, both verified in the release workflow.
 
