@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use sqlx::migrate::Migrator;
+use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnection, PgPool, PgPoolOptions};
 use sqlx::{Connection, query_scalar};
 use tokio::time::timeout;
@@ -17,6 +17,8 @@ const MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 const MIGRATION_TABLE: &str = "public._sqlx_migrations";
 const READINESS_TIMEOUT: Duration = Duration::from_secs(1);
 const MIGRATION_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const MIGRATION_SESSION_OPTIONS: [(&str, &str); 2] =
+    [("lock_timeout", "5s"), ("statement_timeout", "30s")];
 
 static EXPECTED_VERSIONS: LazyLock<Vec<i64>> = LazyLock::new(|| {
     MIGRATOR
@@ -46,7 +48,7 @@ pub(crate) fn serving_pool(url: DatabaseUrl) -> PgPool {
 /// Run the Job migrations on a dedicated connection. Dropping it also releases
 /// SQLx's session advisory lock if a migration fails.
 pub async fn migrate(url: DatabaseUrl) -> Result<(), &'static str> {
-    let options = url.into_options();
+    let options = url.into_options().options(MIGRATION_SESSION_OPTIONS);
     let mut connection = timeout(
         MIGRATION_CONNECT_TIMEOUT,
         PgConnection::connect_with(&options),
@@ -58,14 +60,25 @@ pub async fn migrate(url: DatabaseUrl) -> Result<(), &'static str> {
     let mut migrator = MIGRATOR;
     migrator.dangerous_set_table_name(MIGRATION_TABLE);
     migrator.set_ignore_missing(true);
-    migrator.run(&mut connection).await.map_err(|error| {
-        use sqlx::migrate::MigrateError;
-        match error {
+    migrator
+        .run(&mut connection)
+        .await
+        .map_err(|error| match error {
             MigrateError::Dirty(_) => "database contains a partially applied migration",
             MigrateError::VersionMismatch(_) => "database migration checksum does not match",
+            MigrateError::Execute(error) | MigrateError::ExecuteMigration(error, _) => {
+                match error
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .as_deref()
+                {
+                    Some("55P03") => "database migration lock unavailable or timed out",
+                    Some("57014") => "database migration statement canceled or timed out",
+                    _ => "database migration failed",
+                }
+            }
             _ => "database migration failed",
-        }
-    })
+        })
 }
 
 /// Require the full migration history this binary knows about, while allowing
@@ -87,7 +100,30 @@ pub(crate) async fn schema_ready(pool: &PgPool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::migrate::Migrate;
     use sqlx::{ConnectOptions, query};
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+    async fn migration_lock_wait_expires_and_can_retry(pool: PgPool) -> sqlx::Result<()> {
+        let url = DatabaseUrl::parse(pool.connect_options().to_url_lossy().as_str()).unwrap();
+        let mut blocker = PgConnection::connect_with(&pool.connect_options()).await?;
+        blocker.lock().await.unwrap();
+
+        // The outer bound makes this test fail promptly if the server-side limit is dropped.
+        let result = timeout(Duration::from_secs(12), migrate(url.clone()))
+            .await
+            .expect("migration returns while its advisory lock is held");
+        assert_eq!(
+            result,
+            Err("database migration lock unavailable or timed out")
+        );
+
+        blocker.unlock().await.unwrap();
+        migrate(url).await.unwrap();
+        assert!(schema_ready(&pool).await);
+        Ok(())
+    }
 
     #[sqlx::test(migrations = false)]
     #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]

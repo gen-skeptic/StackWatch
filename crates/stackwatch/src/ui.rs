@@ -78,7 +78,7 @@ impl Layout {
 
     pub fn nav_items(&self) -> Vec<NavItem> {
         let links: &[(&'static str, &'static str)] = match self.nav {
-            Nav::Public => &[("About our data", "/about-data"), ("Sign in", "/login")],
+            Nav::Public => &[],
             Nav::Account => &[
                 ("Stack", "/stack"),
                 ("Sites", "/sites"),
@@ -167,40 +167,56 @@ mod tests {
         );
         assert!(html.contains(r##"<a class="skip-link" href="#main">"##));
         assert!(html.contains("<header class=\"site-header\">"));
-        assert!(html.contains(r#"<nav class="site-nav" aria-label="Main">"#));
+        assert!(!html.contains("<nav"));
         assert!(html.contains(r#"<main id="main" tabindex="-1""#));
-        assert!(html.contains(r#"<nav aria-label="Footer">"#));
-        assert!(html.contains("<footer"));
-        assert!(html.contains(
-            "Get notified on all your <em>vulnerabilities</em> in real time from one place."
-        ));
+        assert!(html.contains("<title>Preview | StackWatch</title>"));
+        assert!(html.contains(r#"<h1 id="hero-title">StackWatch preview</h1>"#));
+        assert!(
+            html.contains("Account enrollment and email alerts are planned for a later release.")
+        );
         assert!(html.contains(&format!(
             r#"<link rel="stylesheet" href="/static/{}">"#,
             crate::assets::STYLESHEET_FILE
         )));
         assert!(!html.contains("noindex"));
-        assert!(html.contains(
-            r#"<a class="button button-primary" href="/login">Sign in or create an account</a>"#
-        ));
         assert!(!html.to_lowercase().contains("dautel"), "no Dautel mark");
     }
 
     #[tokio::test]
-    async fn page_is_csp_clean_and_makes_no_third_party_request() {
+    async fn page_is_csp_clean() {
         let html = landing_html().await;
         let lower = html.to_lowercase();
         assert!(!lower.contains("<style"), "inline style element");
         assert!(!lower.contains(" style="), "inline style attribute");
         assert!(!lower.contains("<script"), "script");
         assert!(!lower.contains(" onclick=") && !lower.contains(" onload="));
-        // Every src and href is a path on this host or a fragment.
-        for attr in ["src=\"", "href=\""] {
-            for part in html.split(attr).skip(1) {
-                let value = part.split('"').next().unwrap();
-                assert!(
-                    (value.starts_with('/') && !value.starts_with("//")) || value.starts_with('#'),
-                    "{value}"
-                );
+    }
+
+    #[tokio::test]
+    async fn public_pages_link_to_live_local_routes_and_fragments() {
+        let router = serve::app(public_state());
+        for (path, status) in [("/", StatusCode::OK), ("/missing", StatusCode::NOT_FOUND)] {
+            let reply = send(&router, Actor::Anonymous, Method::GET, path).await;
+            assert_eq!(reply.status, status);
+            let html = String::from_utf8(reply.body).unwrap();
+            for attr in ["src=\"", "href=\""] {
+                for part in html.split(attr).skip(1) {
+                    let value = part.split('"').next().unwrap();
+                    if let Some(fragment) = value.strip_prefix('#') {
+                        assert!(html.contains(&format!(r#"id="{fragment}""#)), "{value}");
+                    } else {
+                        assert!(
+                            value.starts_with('/') && !value.starts_with("//"),
+                            "{value}"
+                        );
+                        let target = send(&router, Actor::Anonymous, Method::GET, value).await;
+                        assert!(
+                            target.status.is_success(),
+                            "{value} returned {}",
+                            target.status
+                        );
+                    }
+                }
             }
         }
     }
@@ -217,14 +233,6 @@ mod tests {
 
     #[test]
     fn current_nav_item_is_marked_and_admin_header_is_separate() {
-        let html = Landing {
-            layout: Layout::public("t", "/login"),
-        }
-        .render()
-        .unwrap();
-        assert!(html.contains(r#"<a href="/login" aria-current="page">Sign in</a>"#));
-        assert!(!html.contains(r#"href="/about-data" aria-current"#));
-        assert!(!html.contains("Agents"));
         let account = Layout {
             nav: Nav::Account,
             ..Layout::public("t", "/stack")

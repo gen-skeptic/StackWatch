@@ -11,12 +11,14 @@
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
 <header class="site-header"><div class="container"><a class="brand" href="{{ layout.home_href() }}"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch{% if layout.is_admin() %}<span class="admin-tag">Admin</span>{% endif %}</a>
+{% let items = layout.nav_items() %}
+{% if !items.is_empty() %}
 <nav class="site-nav" aria-label="Main"><ul>
-{% for item in layout.nav_items() %}<li><a href="{{ item.href }}"{% if item.agents %} class="nav-agents"{% endif %}{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
-{% endfor %}</ul></nav></div></header>
+{% for item in items %}<li><a href="{{ item.href }}"{% if item.agents %} class="nav-agents"{% endif %}{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
+{% endfor %}</ul></nav>
+{% endif %}</div></header>
 <main id="main" tabindex="-1" class="container">
 {% block main %}{% endblock %}
 </main>
-<footer class="site-footer"><div class="container"><nav aria-label="Footer"><ul><li><a href="/help">Help</a></li><li><a href="/about-data">About our data</a></li></ul></nav><p>StackWatch checks the software you list against public sources. It does not say your software is safe.</p></div></footer>
 </body>
 </html>

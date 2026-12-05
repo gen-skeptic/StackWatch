@@ -19,6 +19,8 @@ Later stories add their names here in the same pull request that reads them.
 
 `stackwatch migrate` reads only `STACKWATCH_DATABASE_URL` and exits after applying the embedded migrations. Give this command the `sw_migrator` database URL. Exit code 0 means the schema is current for the binary. Exit code 1 means connection or migration failure. Invalid configuration exits with code 2.
 
+The migration connection has a five-second connection deadline. Its PostgreSQL session limits each lock wait to five seconds, including the SQLx migration lock, and each statement to 30 seconds. Timeout failures log a fixed reason with no connection or statement details. Set a Kubernetes Job deadline and bounded retries to cap the overall run, including reconnects and backoff.
+
 The database TLS client uses rustls with AWS-LC and the container's trust store. For a private CA, configure `sslmode=verify-full` and point the URL's `sslrootcert` parameter at the mounted CA certificate.
 
 Run the image's Job before rolling out its serving roles. For an application rollback, rerun the previous image's Job and roll out that image. Later successful migrations stay in place. The older Job still validates the checksums it knows and rejects any partially applied migration.
