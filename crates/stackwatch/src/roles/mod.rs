@@ -11,7 +11,7 @@ pub mod agents;
 pub mod serve;
 pub mod worker;
 
-use std::future::{Future, IntoFuture};
+use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -19,9 +19,16 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::middleware::from_fn_with_state;
+use axum::serve::Listener;
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tower::Service;
 
 use crate::clock::SharedClock;
 use crate::config::{BaseUrl, Config, Issuer};
@@ -37,6 +44,10 @@ use crate::web::stack::Edge;
 /// it. At the deadline, the role returns and process exit closes any
 /// remaining connections.
 pub const DRAIN_DEADLINE: Duration = Duration::from_secs(25);
+
+// Applies before Axum's handlers and service timeout, including between requests
+// on a keep-alive connection.
+const HEADER_READ_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -112,44 +123,60 @@ pub struct WorkerState {
 }
 
 /// Serves `router` on `listener` until `shutdown` completes, then lets
-/// in-flight requests finish for up to [`DRAIN_DEADLINE`]. At the deadline, it
-/// returns without waiting for Axum's remaining connection tasks. Process
-/// exit closes any connections still open.
+/// in-flight requests finish for up to [`DRAIN_DEADLINE`]. At the deadline,
+/// remaining connection tasks are aborted.
 pub async fn serve_until(
     listener: TcpListener,
     router: Router,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    serve_with_drain_deadline(listener, router, shutdown, DRAIN_DEADLINE).await
+    serve_with_deadlines(
+        listener,
+        router,
+        shutdown,
+        HEADER_READ_DEADLINE,
+        DRAIN_DEADLINE,
+    )
+    .await
 }
 
-async fn serve_with_drain_deadline(
-    listener: TcpListener,
+async fn serve_with_deadlines(
+    mut listener: TcpListener,
     router: Router,
     shutdown: impl Future<Output = ()> + Send + 'static,
+    header_read: Duration,
     drain: Duration,
 ) -> io::Result<()> {
-    let (started_tx, started_rx) = oneshot::channel::<()>();
-    let server = axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        shutdown.await;
-        let _ = started_tx.send(());
-    })
-    .into_future();
-    let deadline = async move {
-        match started_rx.await {
-            Ok(()) => tokio::time::sleep(drain).await,
-            // The server finished without a shutdown (it failed).
-            Err(_) => std::future::pending().await,
+    let mut http = http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(header_read);
+    let mut make_service = router.into_make_service_with_connect_info::<SocketAddr>();
+    let graceful = GracefulShutdown::new();
+    let mut connections = JoinSet::new();
+    tokio::pin!(shutdown);
+
+    loop {
+        tokio::select! {
+            () = &mut shutdown => break,
+            // Reap completed tasks while the listener is running.
+            Some(result) = connections.join_next() => {
+                if let Ok(Err(error)) = result {
+                    tracing::trace!(%error, "HTTP connection closed");
+                }
+            }
+            // Axum's implementation retries transient accept failures.
+            (stream, peer) = Listener::accept(&mut listener) => {
+                let service = make_service.call(peer).await.unwrap_or_else(|error| match error {});
+                let conn = http.serve_connection(TokioIo::new(stream), TowerToHyperService::new(service));
+                connections.spawn(graceful.watch(conn));
+            }
         }
-    };
-    tokio::select! {
-        result = server => result,
-        () = deadline => Ok(()),
     }
+
+    drop(listener);
+    let _ = tokio::time::timeout(drain, graceful.shutdown()).await;
+    // Dropping the JoinSet aborts anything left after the drain.
+    Ok(())
 }
 
 /// Completes once `rx` sees `true`.
@@ -308,7 +335,7 @@ mod tests {
     use std::net::{Ipv4Addr, TcpStream};
     use std::time::Instant;
 
-    use tokio::sync::Notify;
+    use tokio::sync::{Notify, oneshot};
 
     use super::*;
     use crate::config::{Common, PublicConfig, WorkerConfig};
@@ -384,10 +411,11 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (stop_tx, stop_rx) = oneshot::channel();
-        let server = tokio::spawn(serve_with_drain_deadline(
+        let server = tokio::spawn(serve_with_deadlines(
             listener,
             router,
             async move { stop_rx.await.unwrap() },
+            HEADER_READ_DEADLINE,
             Duration::from_millis(100),
         ));
         let _client = request(addr, "/hang");
@@ -425,13 +453,14 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let (stop_tx, stop_rx) = oneshot::channel();
         let (stopping_tx, stopping_rx) = oneshot::channel();
-        let server = tokio::spawn(serve_with_drain_deadline(
+        let server = tokio::spawn(serve_with_deadlines(
             listener,
             router,
             async move {
                 stop_rx.await.unwrap();
                 stopping_tx.send(()).unwrap();
             },
+            HEADER_READ_DEADLINE,
             Duration::from_secs(5),
         ));
         let mut client = request(addr, "/finish");
@@ -454,6 +483,45 @@ mod tests {
         client.read_to_string(&mut response).unwrap();
         assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
         assert!(response.ends_with("\r\n\r\nfinished"), "{response}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn http1_serves_the_peer_address_and_closes_an_idle_keep_alive_connection() {
+        use axum::extract::ConnectInfo;
+
+        let router = Router::new().route(
+            "/peer",
+            axum::routing::get(|ConnectInfo(peer): ConnectInfo<SocketAddr>| async move {
+                peer.to_string()
+            }),
+        );
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop_tx, stop_rx) = oneshot::channel();
+        let deadline = Duration::from_millis(100);
+        let server = tokio::spawn(serve_with_deadlines(
+            listener,
+            router,
+            async move {
+                let _ = stop_rx.await;
+            },
+            deadline,
+            DRAIN_DEADLINE,
+        ));
+
+        let started = Instant::now();
+        let mut client = request(addr, "/peer");
+        let peer = client.local_addr().unwrap();
+        let mut response = String::new();
+        client
+            .read_to_string(&mut response)
+            .expect("idle connection closes");
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+        assert!(response.ends_with(&format!("\r\n\r\n{peer}")), "{response}");
+        assert!(started.elapsed() >= deadline);
+
+        stop_tx.send(()).unwrap();
+        server.await.unwrap().unwrap();
     }
 
     #[tokio::test]

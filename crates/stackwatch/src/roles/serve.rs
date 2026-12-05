@@ -30,14 +30,11 @@ pub fn app(state: PublicState) -> HardenedRouter {
     harden(routes, state.edge())
 }
 
-/// Placeholder landing page on the base layout; the real one is SW-029.
+/// Preview landing page on the base layout. The product page is SW-029.
 async fn landing() -> axum::response::Response {
     crate::ui::render(
         &crate::ui::Landing {
-            layout: crate::ui::Layout::public(
-                "Get notified on all your vulnerabilities in real time from one place.",
-                "/",
-            ),
+            layout: crate::ui::Layout::public("Preview", "/"),
         },
         false,
     )

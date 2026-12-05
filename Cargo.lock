@@ -1630,6 +1630,8 @@ dependencies = [
  "axum",
  "clap",
  "futures-util",
+ "hyper",
+ "hyper-util",
  "serde_json",
  "sha2",
  "sqlx",

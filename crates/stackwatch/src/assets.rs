@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(unknown.headers[header::CACHE_CONTROL], "no-store");
         let html = std::str::from_utf8(&unknown.body).unwrap();
         assert!(html.contains(r#"<meta name="robots" content="noindex">"#));
-        assert!(html.contains(r#"<nav class="site-nav" aria-label="Main">"#));
+        assert!(html.contains(r#"<a class="brand" href="/">"#));
         assert!(html.contains("Page not found"));
         assert!(html.contains(&format!(
             r#"<link rel="stylesheet" href="/static/{STYLESHEET_FILE}">"#

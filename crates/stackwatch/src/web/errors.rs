@@ -152,7 +152,7 @@ mod tests {
             assert!(html.contains(&format!("<title>{title} | StackWatch</title>")));
             assert!(html.contains(message));
             assert!(html.contains(r#"<meta name="robots" content="noindex">"#));
-            assert!(html.contains(r#"<nav class="site-nav" aria-label="Main">"#));
+            assert!(html.contains(r#"<a class="brand" href="/">"#));
             assert!(html.contains(&format!(
                 r#"<link rel="stylesheet" href="/static/{}">"#,
                 crate::assets::STYLESHEET_FILE
