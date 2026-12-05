@@ -1,27 +1,59 @@
 <div align="center">
 
-<h1><code>StackWatch</code></h1>
+<img src="docs/assets/readme/banner.png" alt="StackWatch: tell it what software you run, and it tells you when something becomes dangerous. Illustrative example of a stack with one exploited package, one product at end of life and one with no known issues, checked against CISA KEV, OSV.dev, endoflife.date and the MDN HTTP Observatory." width="100%">
 
-**Tell it what software you run. It tells you when something becomes dangerous.**
+<br>
 
-[![Status: in development](https://img.shields.io/badge/status-in_development-7f849c?style=flat-square&labelColor=1e1e2e)](#_-status)
+[![Status: preview](https://img.shields.io/badge/%3E__-preview_deploying-fab387?style=flat-square&labelColor=1e1e2e)](#_-status)
+[![CI](https://img.shields.io/github/actions/workflow/status/gen-skeptic/StackWatch/ci.yml?branch=main&style=flat-square&labelColor=1e1e2e&label=CI)](.github/workflows/ci.yml)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-89b4fa?style=flat-square&labelColor=1e1e2e)](rust-toolchain.toml)
+[![Attested image](https://img.shields.io/badge/image-attested_%2B_SBOM-a6e3a1?style=flat-square&labelColor=1e1e2e)](.github/workflows/release.yml)
+[![Design system](https://img.shields.io/badge/UI-Dautel_Design_System-cba6f7?style=flat-square&labelColor=1e1e2e)](#_-design)
 [![License: MIT](https://img.shields.io/badge/license-MIT-cba6f7?style=flat-square&labelColor=1e1e2e)](LICENSE)
 
-**[What it does](#_-what-it-does)** · **[Where the data comes from](#_-where-the-data-comes-from)** · **[Sign-in](#_-sign-in)** · **[Status](#_-status)** · **[Develop](#_-develop)**
+**[What it is](#_-what-stackwatch-is)** · **[How it works](#_-how-it-works)** · **[Data sources](#_-where-the-data-comes-from)** · **[Privacy](#_-sign-in-and-privacy)** · **[Status](#_-status)** · **[Security](#_-how-the-code-is-kept-safe)** · **[Develop](#_-develop)** · **[Docs](#_-documentation)**
 
 </div>
 
 ---
 
-## >_ What it does
+## >_ What StackWatch is
 
-StackWatch is for small businesses, IT teams, homelabbers and developers who need to know when the software they depend on turns into a risk.
+**StackWatch watches the software you depend on and tells you when it turns into a risk.** You list the products and packages you run, or paste a `package.json`, lockfile or `docker-compose.yml`. StackWatch matches them against public vulnerability and end-of-life data, and alerts you when something you run is being actively exploited, has a known vulnerability, or reaches end of life.
 
-- **List your stack.** Add the products and packages you run, or paste a `package.json` or `docker-compose.yml`.
-- **Get told when it matters.** StackWatch alerts you when something you run is being actively exploited, has a known vulnerability, or reaches end of life.
-- **Check your sites.** Grade the security headers of the websites you own.
-- **Work as a team.** Share a stack with the people who look after it.
+It's for small businesses, IT teams, homelabbers and developers who don't have a security team watching advisories for them.
+
+<table>
+<tr>
+<td width="25%" align="center"><b>4</b><br>public, keyless data sources</td>
+<td width="25%" align="center"><b>1</b><br>binary in three roles</td>
+<td width="25%" align="center"><b>10</b><br>CI gates behind one required check</td>
+<td width="25%" align="center"><b>100</b><br>automated tests on every change</td>
+</tr>
+</table>
+
+| You get | What it does | Status |
+| --- | --- | --- |
+| **Your stack, in one place** | Add products and packages, or import a manifest or lockfile. Re-imports keep your acknowledgements. | Planned |
+| **Alerts that matter** | Ranked findings: actively exploited first, then known vulnerabilities, then end of life. Alert emails carry a count and a link, never the names of your software. | Planned |
+| **Site checks** | Grade the security headers of websites you prove you own with a DNS record. | Planned |
+| **Teams** | Share a stack with the people who look after it. Every stack belongs to a team, and the database keeps teams apart. | Database rules built; screens planned |
+| **Its own sign-in** | Sign up with Google, GitHub or Microsoft through an identity service used only by StackWatch. | Planned |
+
+---
+
+## >_ How it works
+
+<img src="docs/assets/readme/architecture.png" alt="Diagram: people and the admin reach StackWatch through Pangolin on the VPS edge. In the homelab k3s cluster, in isolated namespaces, the web, agents and worker roles of one binary talk to PostgreSQL with row-level security per team; Authentik handles StackWatch-only sign-in; the worker reads the public data sources; backups are encrypted before they leave." width="100%">
+
+This is the approved design. [Status](#_-status) says which parts are built.
+
+1. **One binary, three roles.** `web` serves the public pages, `worker` ingests the data sources, matches them and sends alerts, and `agents` serves the admin Agents page on its own host. Each role has its own database login and its own secrets.
+2. **Matching happens locally.** StackWatch downloads the public data in bulk and matches it against your stack on its own servers. Your package list is never sent to the data sources.
+3. **The database keeps teams apart.** Every query is scoped to your teams, and PostgreSQL row-level security is a second wall behind it.
+4. **Resources you can't see look like they don't exist.** Anything you aren't allowed to know about returns the same "not found" page as a path that doesn't exist.
+
+---
 
 ## >_ Where the data comes from
 
@@ -34,13 +66,47 @@ StackWatch reads public, keyless sources and matches them against your stack.
 | [endoflife.date](https://endoflife.date) | Release and end-of-support dates for common products |
 | [MDN HTTP Observatory](https://developer.mozilla.org/en-US/observatory) | How well a website's security headers protect its visitors |
 
-## >_ Sign-in
+---
 
-People will sign up with Google, GitHub or Microsoft Entra ID. StackWatch will have its own Authentik instance, used only for its public accounts, so those accounts will be kept separate from every other service.
+## >_ Sign-in and privacy
+
+These are design commitments from the [architecture](docs/architecture.md). The last one is already built; the rest arrive with the features they belong to.
+
+- **A sign-in service of its own.** StackWatch will have a dedicated Authentik instance used only for its public accounts, kept separate from every other service. People will sign up with Google, GitHub or Microsoft Entra ID.
+- **Your stack stays with StackWatch.** Matching is local, alert emails will name no software, and backups are encrypted before they leave, with a key the operator holds.
+- **Delete means delete.** Deleting an account will remove its data at once, end every session and hand off to the identity service to close the sign-in record too.
+- **Nothing third-party in the page.** Fonts, styles and scripts are served by StackWatch itself, under a strict content security policy.
+
+The full list of what leaves StackWatch, and why, is in the architecture's "What leaves StackWatch" section.
+
+---
 
 ## >_ Status
 
-StackWatch is in early development. This repository holds the toolchain setup, the CI gates and an application skeleton: one binary with `serve`, `worker` and `agents` roles that start, serve one placeholder route and stop on a signal. There are no product features yet. This section will change as features land, and it will only describe what actually works. The research notes behind the design are in [docs/README.md](docs/README.md).
+**StackWatch is a preview, and its first deployment is in progress.** The landing page says so: account sign-up and email alerts are planned for a later release. This section only describes what works.
+
+**Built and on `main`:**
+
+- **The service skeleton.** One binary with `serve`, `worker` and `agents` roles. Settings are checked at startup, and secrets never reach the logs.
+- **The request path.** A strict content security policy and security headers, one authorization layer, the "unseen is not found" rule, and error pages that reveal nothing.
+- **Operations.** A separate internal port for `/healthz`, `/readyz` and `/metrics`, visitor addresses taken only from trusted proxies, request-header and drain deadlines, and structured JSON logs with no tokens, cookies, addresses or pasted content.
+- **The database.** Embedded migrations with lock and statement timeouts, the schema and role baseline, and tenant row-level security.
+- **The interface foundation.** The stylesheet, self-hosted fonts, the base layout and light and dark themes that follow the device.
+- **Delivery.** A release image built from `main`, signed with build provenance and an SBOM attestation, and verified before it is recorded for promotion.
+
+**Next:** sign-in, the catalog and ingest, matching, stacks and import, and alerting. The plan is in [docs/sprint-plan.md](docs/sprint-plan.md).
+
+---
+
+## >_ How the code is kept safe
+
+- **One required check.** `ci-gate` passes only when every job passes: format, lint, tests, database tests, dependency policy, workflow lint, action pinning, the image build, workflow security scanning and CodeQL. A script makes sure no job is left out of it.
+- **Pinned and verified tools.** Every action is pinned to a full commit SHA. Downloaded tools are checked against pinned checksums, and the lint tools against their signed build records. New tool versions wait seven days before they are pinned.
+- **Dependency policy.** `cargo-deny` checks advisories, licenses, bans and sources daily and on every change. Known-risky YAML crates are banned, and the one accepted advisory exception is scoped and expires on a fixed date.
+- **Protected `main`.** Changes land only through reviewed pull requests, and high-severity CodeQL findings block a merge.
+- **Attested releases.** Every release image carries build provenance and an SBOM, both verified in the release workflow.
+
+---
 
 ## >_ Develop
 
@@ -49,11 +115,16 @@ StackWatch is written in Rust. The compiler version is pinned in [`rust-toolchai
 - **With rustup:** run `rustup toolchain install` in the repository. It installs Rust 1.100.1 with `rustfmt`, `clippy` and the `x86_64-unknown-linux-musl` target.
 - **With mise:** run `mise install` in the repository.
 
-Build and test with `cargo test --locked --workspace`. Run a role with `cargo run -- serve`, `worker` or `agents`; each reads its settings from environment variables, listed in [docs/runbook/configuration.md](docs/runbook/configuration.md).
+Build and test with `cargo test --locked --workspace`. Run a role with `cargo run -- serve`, `worker` or `agents`. Each reads its settings from environment variables, listed in [docs/runbook/configuration.md](docs/runbook/configuration.md).
 
 `cargo run -- migrate` applies the embedded migrations and exits. Use the `sw_migrator` login on a database bootstrapped as described in the [configuration runbook](docs/runbook/configuration.md).
 
-For PostgreSQL integration tests, set `DATABASE_URL` to a fresh, disposable PostgreSQL instance with a test superuser. Set `STACKWATCH_TEST_ROLE_PASSWORD` to a throwaway seed for the fixture login passwords, then run:
+<details>
+<summary><b>PostgreSQL integration tests</b></summary>
+
+<br>
+
+Set `DATABASE_URL` to a fresh, disposable PostgreSQL instance with a test superuser. Set `STACKWATCH_TEST_ROLE_PASSWORD` to a throwaway seed for the fixture login passwords, then run:
 
 ```sh
 psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -f crates/stackwatch/tests/fixtures/database_roles.sql
@@ -62,6 +133,28 @@ cargo test --locked --lib --test database -- --ignored
 
 Load the roles once per test instance. SQLx creates and drops separate databases for the tests.
 
+</details>
+
+---
+
+## >_ Design
+
+The interface uses the tokens and type of the Dautel Design System: Catppuccin Mocha and Latte colors, Manrope for text and JetBrains Mono for labels and code. Every page meets WCAG 2.1 AA contrast in both themes. StackWatch carries no Dautel logo. The approved screens are in the [clickable prototype](docs/prototype/index.html) and [user flows](docs/ux-flows.md).
+
+---
+
+## >_ Documentation
+
+| Document | What's in it |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | The approved v1 design: components, data model, security controls, deployment model and estimate |
+| [docs/sprint-plan.md](docs/sprint-plan.md) | Sprints, stories and who does what |
+| [docs/README.md](docs/README.md) | The research notes behind the design |
+| [docs/ux-flows.md](docs/ux-flows.md) and [docs/prototype/](docs/prototype/index.html) | User flows and the clickable prototype |
+| [docs/runbook/](docs/runbook/) | Configuration, CI supply-chain pins and the SHA-256 smoke run |
+
+---
+
 ## >_ License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The self-hosted fonts are under the SIL Open Font License, and the color palette is from Catppuccin (MIT). See [THIRD-PARTY-NOTICES.txt](crates/stackwatch/assets/THIRD-PARTY-NOTICES.txt).
