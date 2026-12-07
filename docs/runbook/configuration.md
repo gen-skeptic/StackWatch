@@ -23,6 +23,10 @@ With both client variables set, `serve` requires an HTTPS public origin and show
 
 App sign-out revokes the session and clears browser cache and storage. The sign-out page continues to the provider's bare end-session endpoint when discovery supplies one on the issuer origin. Set a dedicated Authentik invalidation flow that signs the user out and returns them to the fixed StackWatch home URL. Verify the return route through the browser. StackWatch discards the ID token after sign-in.
 
+The web process allows eight sign-in starts per client address and 60 per replica in a rolling minute. Requests above either limit receive HTTP 429 with `Retry-After`. Verify the proxy chain before exposing sign-in so the trusted proxy rules attribute each request to its client. Requests without a known address share a single limit.
+
+With sign-in enabled, the web role purges expired sessions on startup and every 24 hours. A temporary failure records the `session_cleanup_failed` event without database details and retries after five minutes.
+
 ## >_ Migration Job
 
 `stackwatch migrate` reads only `STACKWATCH_DATABASE_URL` and exits after applying the embedded migrations. Give this command the `sw_migrator` database URL. Exit code 0 means the schema is current for the binary. Exit code 1 means connection or migration failure. Invalid configuration exits with code 2.

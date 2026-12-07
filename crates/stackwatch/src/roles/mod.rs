@@ -11,7 +11,7 @@ pub mod agents;
 pub mod serve;
 pub mod worker;
 
-use std::future::Future;
+use std::future::{Future, pending};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -36,7 +36,7 @@ use crate::database::serving_pool;
 use crate::logging::request_completed;
 use crate::web::client_ip::TrustedProxies;
 use crate::web::internal::{self, InternalState, Metrics};
-use crate::web::login::LoginState;
+use crate::web::login::{LoginLimiter, LoginState};
 use crate::web::oidc::{LoginAttempts, Oidc};
 use crate::web::session::WebSessionStore;
 use crate::web::stack::Edge;
@@ -202,6 +202,7 @@ pub async fn run(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let metrics = Arc::new(Metrics::default());
+    let mut session_cleanup = None;
     let (role, public, internal_listen, internal_router) = match config {
         Config::Serve(c) => {
             let state = PublicState {
@@ -221,11 +222,14 @@ pub async fn run(
                     state.clock.clone(),
                 )
                 .map_err(|_| io::Error::other("OIDC client setup failed"))?;
+                let sessions = WebSessionStore::new(database.clone());
+                session_cleanup = Some(sessions.clone());
                 let login = LoginState {
                     oidc: Arc::new(oidc),
                     attempts: LoginAttempts::new(database.clone()),
-                    sessions: WebSessionStore::new(database.clone()),
+                    sessions,
                     base: state.public_base_url.clone(),
+                    limiter: LoginLimiter::default(),
                 };
                 serve::app_with_login(state, login)
             } else {
@@ -301,13 +305,21 @@ pub async fn run(
         }
     };
     tokio::pin!(servers);
-    tokio::select! {
-        () = shutdown => {
-            let _ = stop_tx.send(true);
-            servers.await
+    {
+        let sweep = async move {
+            match session_cleanup {
+                Some(store) => store.sweep_expired().await,
+                None => pending().await,
+            }
+        };
+        tokio::select! {
+            () = shutdown => {}
+            result = &mut servers => return result,
+            () = sweep => unreachable!("session sweep does not return"),
         }
-        result = &mut servers => result,
     }
+    let _ = stop_tx.send(true);
+    servers.await
 }
 
 #[cfg(test)]

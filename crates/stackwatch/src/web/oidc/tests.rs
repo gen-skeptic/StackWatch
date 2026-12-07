@@ -339,6 +339,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             attempts: LoginAttempts::new(database.clone()),
             sessions: WebSessionStore::new(database.clone()),
             base: BaseUrl::parse(FIXTURE_URL).unwrap(),
+            limiter: Default::default(),
         },
     );
 

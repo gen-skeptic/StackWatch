@@ -191,3 +191,61 @@ async fn row_counts(pool: &PgPool) -> (i64, i64) {
     .await
     .unwrap()
 }
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn configured_web_role_sweeps_at_startup_and_drains(admin: PgPool) {
+    use std::time::Duration;
+
+    use crate::config::{
+        Config, DATABASE_URL, INTERNAL_LISTEN_ADDR, LISTEN_ADDR, OIDC_CLIENT_ID,
+        OIDC_CLIENT_SECRET, OIDC_ISSUER, PUBLIC_BASE_URL,
+    };
+
+    let (migrator, web) = postgres_roles(&admin).await;
+    let store = Arc::new(WebSessionStore::new(web.clone()));
+    let issuer = "https://identity.example.test/application/o/stackwatch/";
+    let expired = Session::new(None, store.clone(), Some(IDLE_EXPIRY));
+    let active = Session::new(None, store.clone(), Some(IDLE_EXPIRY));
+    sign_in(&store, &expired, issuer, "expiring").await.unwrap();
+    sign_in(&store, &active, issuer, "active").await.unwrap();
+    query("UPDATE sessions.session SET expiry_date = pg_catalog.now() WHERE id = $1")
+        .bind(digest(&expired.id().unwrap()))
+        .execute(&migrator)
+        .await
+        .unwrap();
+    assert_eq!(row_counts(&web).await, (2, 2));
+
+    let database = web.connect_options().to_url_lossy();
+    let config = Config::load(crate::Role::Serve, |name| {
+        let value = match name {
+            DATABASE_URL => database.as_str(),
+            PUBLIC_BASE_URL => "https://app.example.test",
+            OIDC_ISSUER => issuer,
+            OIDC_CLIENT_ID | OIDC_CLIENT_SECRET => "fixture",
+            LISTEN_ADDR | INTERNAL_LISTEN_ADDR => "127.0.0.1:0",
+            _ => return None,
+        };
+        Some(value.to_owned())
+    })
+    .unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let run = crate::roles::run(config, Arc::new(crate::clock::SystemClock), |_| {}, async {
+        let _ = stopped.await;
+    });
+    let observe = async {
+        loop {
+            if row_counts(&web).await == (1, 1) {
+                assert!(store.load(&active.id().unwrap()).await.unwrap().is_some());
+                stop.send(()).unwrap();
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let (result, ()) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(run, observe) })
+            .await
+            .expect("web service sweeps expired sessions and cancels the sweep on shutdown");
+    result.unwrap();
+}

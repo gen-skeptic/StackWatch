@@ -28,8 +28,8 @@ allow = [
 ]
 
 [bans]
-# F1: keep direct `rsa` dependencies banned. The advisory above is enforced
-# if the dependency resolves through `openidconnect` in a future change.
+# F1: keep direct `rsa` dependencies banned. Any advisories still apply if
+# the dependency resolves through `openidconnect` in a future change.
 # F3: unmaintained or unsound YAML crates are on the radar Hold list
 # (docs/architecture.md; research note 06, security and privacy).
 deny = [

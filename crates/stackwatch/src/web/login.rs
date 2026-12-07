@@ -1,14 +1,18 @@
 //! Browser entry points for the opt-in public web OIDC client.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use askama::Template;
-use axum::extract::{RawQuery, State};
+use axum::extract::{Extension, RawQuery, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
+use tokio::time::Instant;
 use tower_sessions::Session;
 
 use super::authz::Principal;
+use super::client_ip::ClientAddr;
 use super::errors::{self, AppError};
 use super::oidc::{
     AuthorizationResponse, BrowserKey, LOGIN_LIFETIME_SECONDS, LoginAttempts, Oidc, OidcError,
@@ -20,6 +24,9 @@ use crate::ui::{self, Layout};
 const PENDING_COOKIE: &str = "__Host-stackwatch-login";
 const COOKIE_ATTRIBUTES: &str = "Path=/; Secure; HttpOnly; SameSite=Lax";
 const ACCOUNT_PATH: &str = "/account";
+const RATE_WINDOW: Duration = Duration::from_secs(60);
+const RATE_PER_CLIENT: usize = 8;
+const RATE_TOTAL: usize = 60;
 
 #[derive(Clone)]
 pub(crate) struct LoginState {
@@ -27,11 +34,69 @@ pub(crate) struct LoginState {
     pub attempts: LoginAttempts,
     pub sessions: WebSessionStore,
     pub base: BaseUrl,
+    pub limiter: LoginLimiter,
 }
 
-pub(crate) async fn login(State(state): State<LoginState>, principal: Principal) -> Response {
+/// Both limits share one queue, whose size is capped by the total limit.
+#[derive(Clone, Default)]
+pub(crate) struct LoginLimiter(Arc<Mutex<VecDeque<LoginAttempt>>>);
+
+struct LoginAttempt {
+    client: Option<ClientAddr>,
+    at: Instant,
+}
+
+impl LoginLimiter {
+    fn try_begin(&self, client: Option<ClientAddr>) -> Result<(), Duration> {
+        let mut attempts = self.0.lock().expect("login rate limiter");
+        let now = Instant::now();
+        while attempts
+            .front()
+            .is_some_and(|entry| now.duration_since(entry.at) >= RATE_WINDOW)
+        {
+            attempts.pop_front();
+        }
+        let mut client_attempts = attempts.iter().filter(|entry| entry.client == client);
+        let oldest_client = client_attempts.next();
+        let client_limit = oldest_client.filter(|_| client_attempts.count() >= RATE_PER_CLIENT - 1);
+        let total_limit = attempts.front().filter(|_| attempts.len() >= RATE_TOTAL);
+        if let Some(blocking_attempt) = client_limit
+            .into_iter()
+            .chain(total_limit)
+            .max_by_key(|entry| entry.at)
+        {
+            return Err(blocking_attempt.at + RATE_WINDOW - now);
+        }
+        attempts.push_back(LoginAttempt { client, at: now });
+        Ok(())
+    }
+}
+
+pub(crate) async fn login(
+    State(state): State<LoginState>,
+    principal: Principal,
+    client: Option<Extension<ClientAddr>>,
+) -> Response {
     if principal.user_id().is_some() {
         return auth_headers(Redirect::to(ACCOUNT_PATH).into_response());
+    }
+    if let Err(wait) = state.limiter.try_begin(client.map(|Extension(addr)| addr)) {
+        let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        let mut response = auth_headers(
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                ui::error_page(
+                    "Too many sign-in requests",
+                    "Wait a moment, then try again.",
+                ),
+            )
+                .into_response(),
+        );
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            HeaderValue::from_str(&seconds.to_string()).expect("positive retry delay"),
+        );
+        return errors::deliberate_error(response);
     }
     let authorization = match state.oidc.authorize().await {
         Ok(authorization) => authorization,
@@ -200,4 +265,88 @@ struct LogoutPage<'a> {
     layout: Layout,
     destination: Option<&'a str>,
     script_file: &'static str,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+    use axum::body::Body;
+    use axum::extract::{ConnectInfo, Request};
+    use sqlx::PgPool;
+    use tokio::time::advance;
+
+    use super::*;
+    use crate::config::Issuer;
+    use crate::roles::{serve, testing::public_state};
+    use crate::web::client_ip::TrustedProxies;
+    use crate::web::testing::{Actor, send_request};
+
+    fn client(n: u8) -> ClientAddr {
+        ClientAddr(IpAddr::V4(Ipv4Addr::new(192, 0, 2, n)))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn login_limits_are_shared_bounded_and_expire() {
+        let limiter = LoginLimiter::default();
+        let shared = limiter.clone();
+        for _ in 0..RATE_PER_CLIENT {
+            limiter.try_begin(None).unwrap();
+        }
+        assert_eq!(shared.try_begin(None), Err(RATE_WINDOW));
+        for n in 0..(RATE_TOTAL - RATE_PER_CLIENT) as u8 {
+            shared.try_begin(Some(client(n))).unwrap();
+        }
+        assert_eq!(limiter.try_begin(Some(client(254))), Err(RATE_WINDOW));
+        assert_eq!(limiter.0.lock().unwrap().len(), RATE_TOTAL);
+
+        advance(RATE_WINDOW - Duration::from_millis(300)).await;
+        assert_eq!(limiter.try_begin(None), Err(Duration::from_millis(300)));
+        advance(Duration::from_millis(300)).await;
+        limiter.try_begin(None).unwrap();
+        assert_eq!(shared.0.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn login_route_uses_the_trusted_client_key_and_rounds_up_retry_after() {
+        let client = client(8);
+        let limiter = LoginLimiter::default();
+        for _ in 0..RATE_PER_CLIENT {
+            limiter.try_begin(Some(client)).unwrap();
+        }
+        advance(RATE_WINDOW - Duration::from_millis(300)).await;
+
+        let mut state = public_state();
+        state.trusted_proxies = TrustedProxies::parse_list("127.0.0.1").unwrap();
+        let database = PgPool::connect_lazy("postgres://127.0.0.1:1/unused").unwrap();
+        let login = LoginState {
+            oidc: Arc::new(
+                Oidc::new(
+                    &Issuer::parse("http://127.0.0.1:1/").unwrap(),
+                    &state.public_base_url,
+                    jwtf_proto::ClientId::new("fixture"),
+                    jwtf_proto::ClientSecret::new("fixture"),
+                    state.clock.clone(),
+                )
+                .unwrap(),
+            ),
+            attempts: LoginAttempts::new(database.clone()),
+            sessions: WebSessionStore::new(database),
+            base: state.public_base_url.clone(),
+            limiter,
+        };
+        let app = serve::app_with_login(state, login);
+        let mut request = Request::get("/login")
+            .header("x-forwarded-for", "192.0.2.254, 192.0.2.8")
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(ConnectInfo(
+            "127.0.0.1:12345".parse::<SocketAddr>().unwrap(),
+        ));
+        let reply = send_request(&app, Actor::Anonymous, request).await;
+        assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(reply.headers[header::RETRY_AFTER], "1");
+        assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
+        assert!(!reply.headers.contains_key(header::SET_COOKIE));
+    }
 }

@@ -22,6 +22,8 @@ const COOKIE_NAME: &str = "__Host-stackwatch";
 const IDLE_EXPIRY: Expiry = Expiry::OnInactivity(Duration::hours(1));
 const USER_KEY: &str = "user_id";
 const SESSION_DATABASE_ERROR: &str = "web session storage failed";
+const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(86_400);
+const SWEEP_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Clone)]
 pub struct WebSessionStore(PgPool);
@@ -35,6 +37,25 @@ impl fmt::Debug for WebSessionStore {
 impl WebSessionStore {
     pub fn new(pool: PgPool) -> Self {
         Self(pool)
+    }
+
+    /// The web service drops this future before draining its listeners.
+    /// The pool's statement deadline bounds any in-progress database work.
+    pub(crate) async fn sweep_expired(&self) -> ! {
+        loop {
+            let wait = match self.delete_expired().await {
+                Ok(()) => SWEEP_INTERVAL,
+                Err(_) => {
+                    tracing::warn!(
+                        target: crate::logging::TARGET,
+                        event = "session_cleanup_failed",
+                        role = "serve"
+                    );
+                    SWEEP_RETRY_DELAY
+                }
+            };
+            tokio::time::sleep(wait).await;
+        }
     }
 }
 
