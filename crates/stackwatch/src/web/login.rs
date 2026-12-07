@@ -153,7 +153,7 @@ pub(crate) async fn callback(
 }
 
 pub(crate) async fn account() -> Response {
-    auth_headers(ui::render(
+    let mut response = auth_headers(ui::render(
         &AccountPage {
             layout: Layout {
                 noindex: true,
@@ -161,7 +161,13 @@ pub(crate) async fn account() -> Response {
             },
         },
         true,
-    ))
+    ));
+    // The browser sends the same-origin Origin header for the sign-out form.
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    response
 }
 
 pub(crate) async fn logout(

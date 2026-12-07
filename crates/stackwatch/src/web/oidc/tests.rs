@@ -374,6 +374,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
     let account = browser_request(&app, Method::GET, "/account", Some(&active)).await;
     assert_eq!(account.status, StatusCode::OK);
     assert_eq!(account.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(account.headers[header::REFERRER_POLICY], "same-origin");
     assert!(
         std::str::from_utf8(&account.body)
             .unwrap()
@@ -393,6 +394,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
     assert_eq!(replayed.status, StatusCode::BAD_REQUEST);
     let logout = browser_request(&app, Method::POST, "/logout", Some(&active)).await;
     assert_eq!(logout.status, StatusCode::OK);
+    assert_eq!(logout.headers[header::REFERRER_POLICY], "no-referrer");
     assert_eq!(logout.headers["clear-site-data"], "\"cache\", \"storage\"");
     let logout_page = std::str::from_utf8(&logout.body).unwrap();
     assert!(logout_page.contains("/end-session\""));
