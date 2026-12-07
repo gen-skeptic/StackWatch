@@ -36,6 +36,9 @@ use crate::database::serving_pool;
 use crate::logging::request_completed;
 use crate::web::client_ip::TrustedProxies;
 use crate::web::internal::{self, InternalState, Metrics};
+use crate::web::login::LoginState;
+use crate::web::oidc::{LoginAttempts, Oidc};
+use crate::web::session::WebSessionStore;
 use crate::web::stack::Edge;
 
 /// After a shutdown signal, in-flight requests get this long to finish.
@@ -208,14 +211,34 @@ pub async fn run(
                 trusted_proxies: c.trusted_proxies,
                 metrics: metrics.clone(),
             };
+            let database = serving_pool(c.common.database_url);
+            let router = if let Some(client) = c.oidc_client {
+                let oidc = Oidc::new(
+                    &state.oidc_issuer,
+                    &state.public_base_url,
+                    client.id,
+                    client.secret,
+                    state.clock.clone(),
+                )
+                .map_err(|_| io::Error::other("OIDC client setup failed"))?;
+                let login = LoginState {
+                    oidc: Arc::new(oidc),
+                    attempts: LoginAttempts::new(database.clone()),
+                    sessions: WebSessionStore::new(database.clone()),
+                    base: state.public_base_url.clone(),
+                };
+                serve::app_with_login(state, login)
+            } else {
+                serve::app(state)
+            };
             (
                 Role::Serve,
-                Some((c.common.listen, serve::app(state).into_router())),
+                Some((c.common.listen, router.into_router())),
                 c.internal_listen,
                 internal::app(InternalState {
                     role: Role::Serve,
                     metrics,
-                    database: serving_pool(c.common.database_url),
+                    database,
                 }),
             )
         }
@@ -355,6 +378,7 @@ mod tests {
             public_base_url: BaseUrl::parse("https://app.example.test").unwrap(),
             oidc_issuer: Issuer::parse("https://login.example.test/application/o/stackwatch/")
                 .unwrap(),
+            oidc_client: None,
         }
     }
 

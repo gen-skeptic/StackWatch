@@ -14,6 +14,7 @@
 //! | `STACKWATCH_DATABASE_URL` | required | required | required | secret; `postgres://` or `postgresql://` |
 //! | `STACKWATCH_PUBLIC_BASE_URL` | required | - | required | the role's own public origin |
 //! | `STACKWATCH_OIDC_ISSUER` | required | - | required | issuer, kept exactly as given (path and trailing slash allowed); https, or http on loopback only |
+//! | `STACKWATCH_OIDC_CLIENT_ID` and `STACKWATCH_OIDC_CLIENT_SECRET` | optional pair | - | - | confidential web client, requires an HTTPS public origin |
 //! | `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | defaults: serve `0.0.0.0:8080`, worker `0.0.0.0:9090`, agents `0.0.0.0:8081`; the worker's only listener is internal |
 //! | `STACKWATCH_INTERNAL_LISTEN_ADDR` | optional | - | optional | health, readiness and metrics; defaults: serve `0.0.0.0:9091`, agents `0.0.0.0:9092`; must differ from the public address |
 //! | `STACKWATCH_TRUSTED_PROXIES` | optional | - | optional | comma-separated addresses or ranges whose `X-Forwarded-For` is believed; empty (the default) trusts none |
@@ -34,6 +35,8 @@ use crate::web::client_ip::TrustedProxies;
 pub const DATABASE_URL: &str = "STACKWATCH_DATABASE_URL";
 pub const PUBLIC_BASE_URL: &str = "STACKWATCH_PUBLIC_BASE_URL";
 pub const OIDC_ISSUER: &str = "STACKWATCH_OIDC_ISSUER";
+pub const OIDC_CLIENT_ID: &str = "STACKWATCH_OIDC_CLIENT_ID";
+pub const OIDC_CLIENT_SECRET: &str = "STACKWATCH_OIDC_CLIENT_SECRET";
 pub const LISTEN_ADDR: &str = "STACKWATCH_LISTEN_ADDR";
 pub const INTERNAL_LISTEN_ADDR: &str = "STACKWATCH_INTERNAL_LISTEN_ADDR";
 pub const TRUSTED_PROXIES: &str = "STACKWATCH_TRUSTED_PROXIES";
@@ -233,6 +236,13 @@ pub struct PublicConfig {
     pub trusted_proxies: TrustedProxies,
     pub public_base_url: BaseUrl,
     pub oidc_issuer: Issuer,
+    pub oidc_client: Option<OidcClientConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OidcClientConfig {
+    pub id: jwtf_proto::ClientId,
+    pub secret: jwtf_proto::ClientSecret,
 }
 
 #[derive(Debug, Clone)]
@@ -326,6 +336,46 @@ impl Config {
             None
         };
 
+        let oidc_client = if role == Role::Serve {
+            let id = get(OIDC_CLIENT_ID);
+            let secret = get(OIDC_CLIENT_SECRET);
+            match (id, secret) {
+                (Some(id), Some(secret)) => {
+                    if urls
+                        .as_ref()
+                        .and_then(|(base, _)| base.as_ref())
+                        .is_some_and(|base| !base.as_str().starts_with("https://"))
+                    {
+                        problems.push(problem(
+                            PUBLIC_BASE_URL,
+                            "must use https when OIDC is enabled",
+                        ));
+                    }
+                    Some(OidcClientConfig {
+                        id: jwtf_proto::ClientId::new(id),
+                        secret: jwtf_proto::ClientSecret::new(secret),
+                    })
+                }
+                (Some(_), None) => {
+                    problems.push(problem(
+                        OIDC_CLIENT_SECRET,
+                        "is required with the OIDC client ID",
+                    ));
+                    None
+                }
+                (None, Some(_)) => {
+                    problems.push(problem(
+                        OIDC_CLIENT_ID,
+                        "is required with the OIDC client secret",
+                    ));
+                    None
+                }
+                (None, None) => None,
+            }
+        } else {
+            None
+        };
+
         let (Some(listen), Some(database_url)) = (listen, database_url) else {
             return Err(ConfigError(problems));
         };
@@ -347,6 +397,7 @@ impl Config {
                     trusted_proxies,
                     public_base_url,
                     oidc_issuer,
+                    oidc_client,
                 }))
             }
             (Role::Agents, Some((Some(public_base_url), Some(oidc_issuer))))
@@ -361,6 +412,7 @@ impl Config {
                     trusted_proxies,
                     public_base_url,
                     oidc_issuer,
+                    oidc_client: None,
                 }))
             }
             _ => Err(ConfigError(problems)),
@@ -438,6 +490,30 @@ mod tests {
         let err = Config::load(Role::Serve, env(&[])).unwrap_err();
         let vars: Vec<_> = err.0.iter().map(|p| p.var).collect();
         assert_eq!(vars, [DATABASE_URL, PUBLIC_BASE_URL, OIDC_ISSUER]);
+    }
+
+    #[test]
+    fn web_oidc_requires_a_pair_and_does_not_expose_the_secret() {
+        let mut pairs = full();
+        pairs.push((OIDC_CLIENT_ID, "web-fixture"));
+        let incomplete = Config::load(Role::Serve, env(&pairs)).unwrap_err();
+        assert_eq!(incomplete.0[0].var, OIDC_CLIENT_SECRET);
+
+        pairs.push((OIDC_CLIENT_SECRET, "fixture-never-logged"));
+        let config = Config::load(Role::Serve, env(&pairs)).unwrap();
+        assert!(!format!("{config:?}").contains("fixture-never-logged"));
+        let Config::Serve(public) = config else {
+            panic!("expected serve configuration")
+        };
+        assert!(public.oidc_client.is_some());
+        let Config::Agents(public) = Config::load(Role::Agents, env(&pairs)).unwrap() else {
+            panic!("expected agents configuration");
+        };
+        assert!(public.oidc_client.is_none());
+
+        pairs[1].1 = "http://app.example.test";
+        let insecure = Config::load(Role::Serve, env(&pairs)).unwrap_err();
+        assert_eq!(insecure.0[0].var, PUBLIC_BASE_URL);
     }
 
     #[test]

@@ -82,10 +82,10 @@ This is ethical in nature: StackWatch would trigger public scans of other people
 
 **Settlement (architect):**
 
-1. `POST /logout`, CSRF-checked. The handler reads what it needs for the end-session URL from the session first, then deletes the session row and its `session_owner` row.
+1. `POST /logout`, CSRF-checked. The handler deletes the session and its `session_owner` row. The provider's end-session endpoint comes from discovery.
 2. The response is `200` with `Clear-Site-Data: "cache", "storage"`, an explicitly expired `__Host-` session cookie (`Max-Age=0`, `Path=/`, `Secure`), `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 3. The page loads `/static/logout.js`, which deletes Cache Storage and clears `localStorage`, then sends the browser to Authentik's end-session URL. A visible "Continue" link and a `<noscript>` meta refresh do the same without script. No inline script is needed, so the strict CSP stands.
-4. **End-session parameters.** Prefer `client_id` plus the registered `post_logout_redirect_uri`, which keeps the ID token out of the URL and means the app need not keep the ID token at all. RP-initiated logout allows this; whether Authentik honours it is a deployment verification check in WP2. Fallback: `id_token_hint`, with the ID token kept in the server-side session for that purpose only.
+4. **End-session return.** Authentik 2026.8.7 requires an ID token hint if the caller supplies a post-logout redirect URI. StackWatch uses the bare end-session endpoint on the issuer origin to keep tokens out of logout URLs and sessions. The dedicated provider's invalidation flow signs the user out, then redirects to the fixed StackWatch home URL. Verify that sequence in the browser before rollout.
 
 **Why:**
 - [06](research/06-security-and-privacy.md) and [09](research/09-pwa.md) agree on the `200` page; only [03](research/03-rust-web-stack.md) uses a `303`.
@@ -371,6 +371,7 @@ sequenceDiagram
 - **Step-up.** Account deletion (and Approve, when it exists) sends the user to authorize with `prompt=login` and checks that `auth_time` is within **5 minutes** of the confirming request.
 - **Admin (agents host).** The agents process is a second OIDC client in the StackWatch identity instance, bound to `stackwatch-admins` only (part of N2). A session is admin when the groups claim holds `stackwatch-admins` and `amr` holds the MFA entry from the WebAuthn stage ([04-identity-setup](research/04-identity-setup.md), section 4.9). Admin sessions last 15 minutes idle and 12 hours absolute. **Removing someone from `stackwatch-admins` takes effect at their next sign-in or step-up**, which is at most 12 hours later and within 15 minutes if they are idle; Erich can end it at once by deleting that admin's agents sessions. The app can't check group membership on every request without an Authentik API token, which the agents pod does not get, so this lag of up to 12 hours is part of N2's residual risk for Erich.
 - **JWKS.** Provider metadata is cached and refreshed hourly, with one rediscovery on an unknown `kid` ([03](research/03-rust-web-stack.md)). Only RS256 is accepted.
+- **Staging OIDC dependency.** The original `openidconnect` choice brings in `chrono`, which [RustSec flags as unmaintained](https://rustsec.org/advisories/RUSTSEC-2026-0543.html). The opt-in staging implementation pins `jwtf-proto` `0.0.1-alpha.2` behind the app's HTTPS transport. The registry publishes the source archive and checksum. The package metadata lacks a source repository URL. Review the prerelease dependency before enabling public sign-in. The resolved graph needs no advisory exception.
 
 #### Email and password launch requirements
 

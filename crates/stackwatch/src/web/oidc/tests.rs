@@ -1,0 +1,404 @@
+use std::sync::{Arc, LazyLock};
+
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{KeyPair, RSA_PKCS1_SHA256, RsaKeyPair};
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde_json::{Value, json};
+use sqlx::ConnectOptions;
+use tokio::net::TcpListener;
+
+use super::*;
+use crate::clock::FixedClock;
+use crate::roles::{serve, testing::public_state};
+use crate::web::login::LoginState;
+use crate::web::session::WebSessionStore;
+use crate::web::stack::HardenedRouter;
+use crate::web::testing::{Actor, Reply, send_request};
+
+const CLIENT_ID: &str = "fixture-application";
+const FIXTURE_URL: &str = "https://app.example.test";
+const FIXTURE_CODE: &str = "fixture-code";
+const FIXTURE_SECRET: &str = "fixture-secret";
+const SUBJECT: &str = "fixture-subject";
+const TOKEN: &str = "fixture-token";
+
+static FIXTURE_KEY: LazyLock<RsaKeyPair> =
+    LazyLock::new(|| RsaKeyPair::generate(aws_lc_rs::rsa::KeySize::Rsa2048).unwrap());
+
+fn jwk() -> Value {
+    let key = FIXTURE_KEY.public_key();
+    json!({
+        "kty": "RSA",
+        "alg": "RS256",
+        "kid": "fixture-jwk",
+        "n": URL_SAFE_NO_PAD.encode(key.modulus().big_endian_without_leading_zero()),
+        "e": URL_SAFE_NO_PAD.encode(key.exponent().big_endian_without_leading_zero()),
+    })
+}
+
+fn sign_fixture(claims: Value) -> String {
+    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256","kid":"fixture-jwk"}"#);
+    let claims = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
+    let body = format!("{header}.{claims}");
+    let mut signature = vec![0; FIXTURE_KEY.public_modulus_len()];
+    FIXTURE_KEY
+        .sign(
+            &RSA_PKCS1_SHA256,
+            &SystemRandom::new(),
+            body.as_bytes(),
+            &mut signature,
+        )
+        .unwrap();
+    format!("{body}.{}", URL_SAFE_NO_PAD.encode(signature))
+}
+
+fn json_response(value: Value) -> impl IntoResponse {
+    (
+        [("content-type", "application/json")],
+        serde_json::to_string(&value).unwrap(),
+    )
+}
+
+fn callback(state: &State) -> AuthorizationResponse {
+    let query = form_urlencoded::Serializer::new(String::new())
+        .append_pair("state", state.expose())
+        .append_pair("code", FIXTURE_CODE)
+        .finish();
+    AuthorizationResponse::parse(&query).unwrap()
+}
+
+struct FixtureProvider {
+    client: Oidc,
+    issuer: String,
+    accepted: Arc<std::sync::Mutex<Option<(Nonce, String)>>>,
+    server: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for FixtureProvider {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+async fn fixture_provider() -> FixtureProvider {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer_url = format!("http://{}/", listener.local_addr().unwrap());
+    let issuer = Issuer::parse(&issuer_url).unwrap();
+    let now = time::OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+    let authorized = Arc::new(std::sync::Mutex::new(None::<(Nonce, String)>));
+    let token_grant = Arc::clone(&authorized);
+    let token_issuer = issuer_url.clone();
+    let metadata = json!({
+        "issuer": issuer_url,
+        "authorization_endpoint": format!("{issuer_url}authorize"),
+        "token_endpoint": format!("{issuer_url}token"),
+        "jwks_uri": format!("{issuer_url}jwks"),
+        "end_session_endpoint": format!("{issuer_url}end-session"),
+        "response_types_supported": ["code"],
+        "subject_types_supported": ["public"],
+        "code_challenge_methods_supported": ["S256"],
+        "id_token_signing_alg_values_supported": ["RS256"]
+    });
+    let router = Router::new()
+        .route(
+            "/.well-known/openid-configuration",
+            get(move || async move { json_response(metadata) }),
+        )
+        .route(
+            "/jwks",
+            get(|| async { json_response(json!({"keys": [jwk()]})) }),
+        )
+        .route(
+            "/token",
+            post(move |headers: HeaderMap, body: Bytes| async move {
+                assert_eq!(
+                    headers["authorization"],
+                    "Basic Zml4dHVyZS1hcHBsaWNhdGlvbjpmaXh0dXJlLXNlY3JldA=="
+                );
+                let fields =
+                    form_urlencoded::parse(&body).collect::<std::collections::HashMap<_, _>>();
+                assert_eq!(fields["code"], FIXTURE_CODE);
+                assert_eq!(fields["grant_type"], "authorization_code");
+                assert_eq!(
+                    fields["redirect_uri"],
+                    format!("{FIXTURE_URL}{CALLBACK_PATH}")
+                );
+                let verifier = PkceVerifier::new(fields["code_verifier"].as_ref()).unwrap();
+                let (nonce, challenge) = token_grant.lock().unwrap().clone().unwrap();
+                assert_eq!(verifier.challenge(), challenge);
+                let at_hash = URL_SAFE_NO_PAD.encode(&Sha256::digest(TOKEN.as_bytes())[..16]);
+                let token = sign_fixture(json!({
+                    "iss": token_issuer,
+                    "aud": CLIENT_ID,
+                    "sub": SUBJECT,
+                    "nonce": nonce.expose(),
+                    "at_hash": at_hash,
+                    "exp": (now + time::Duration::minutes(5)).unix_timestamp(),
+                    "iat": now.unix_timestamp(),
+                }));
+                json_response(json!({
+                    "token_type": "Bearer",
+                    "id_token": token,
+                    "access_token": TOKEN,
+                }))
+            }),
+        );
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let client = Oidc::new(
+        &issuer,
+        &BaseUrl::parse(FIXTURE_URL).unwrap(),
+        ClientId::new(CLIENT_ID),
+        ClientSecret::new(FIXTURE_SECRET),
+        Arc::new(FixedClock(now)),
+    )
+    .unwrap();
+    FixtureProvider {
+        client,
+        issuer: issuer_url,
+        accepted: authorized,
+        server,
+    }
+}
+
+#[tokio::test]
+async fn authorizes_with_s256_and_verifies_identity_from_the_token_endpoint() {
+    let provider = fixture_provider().await;
+    let authorization = provider.client.authorize().await.unwrap();
+    let fields = authorization
+        .url
+        .query_pairs()
+        .collect::<std::collections::HashMap<_, _>>();
+    assert_eq!(fields["scope"], "openid profile");
+    assert_eq!(fields["code_challenge_method"], "S256");
+    assert_eq!(fields["response_type"], "code");
+    assert_eq!(fields["state"], authorization.pending.state.expose());
+    assert_eq!(fields["nonce"], authorization.pending.nonce.expose());
+    let challenge = authorization.pending.pkce_verifier.challenge();
+    assert_eq!(fields["code_challenge"], challenge);
+    *provider.accepted.lock().unwrap() = Some((authorization.pending.nonce.clone(), challenge));
+
+    let wrong_nonce = SignIn::builder()
+        .state(authorization.pending.state.clone())
+        .pkce_verifier(authorization.pending.pkce_verifier.clone())
+        .build();
+    let rejected = provider
+        .client
+        .exchange(callback(&wrong_nonce.state), ConsumedLogin(wrong_nonce))
+        .await;
+    assert!(matches!(rejected, Err(OidcError::InvalidIdentity)));
+    let identity = provider
+        .client
+        .exchange(
+            callback(&authorization.pending.state),
+            ConsumedLogin(authorization.pending),
+        )
+        .await
+        .unwrap();
+    assert_eq!(identity.issuer, provider.issuer);
+    assert_eq!(identity.subject, SUBJECT);
+}
+
+#[tokio::test]
+async fn pins_provider_endpoints_to_the_configured_origin() {
+    let issuer = Url::parse("https://identity.example.test/application/o/web/").unwrap();
+    let http = PinnedHttp::new(&issuer, Arc::new(crate::clock::SystemClock)).unwrap();
+    assert!(http.is_pinned(&issuer.join("jwks/").unwrap()));
+    for url in [
+        "http://identity.example.test/application/o/token/",
+        "https://identity.example.test:444/application/o/token/",
+        "https://other.example.test/application/o/token/",
+        "https://operator@identity.example.test/application/o/token/",
+        "https://identity.example.test/application/o/token/?value=one",
+        "https://identity.example.test/application/o/token/#value",
+    ] {
+        assert!(!http.is_pinned(&Url::parse(url).unwrap()));
+    }
+}
+
+async fn web_pool(pool: &PgPool) -> sqlx::Result<PgPool> {
+    sqlx::raw_sql(
+        "DO $$ BEGIN
+            EXECUTE format('ALTER DATABASE %I OWNER TO sw_migrator', current_database());
+        END $$",
+    )
+    .execute(pool)
+    .await?;
+    let seed = std::env::var("STACKWATCH_TEST_ROLE_PASSWORD").expect("load database role fixtures");
+    let role_options = |role: &str| {
+        (*pool.connect_options())
+            .clone()
+            .username(role)
+            .password(&format!("{seed}-{role}"))
+    };
+    let migrator = role_options("sw_migrator").to_url_lossy();
+    crate::database::migrate(crate::config::DatabaseUrl::parse(migrator.as_str()).unwrap())
+        .await
+        .unwrap();
+    PgPool::connect_with(role_options("sw_web")).await
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn only_one_matching_browser_callback_can_consume_state(pool: PgPool) -> sqlx::Result<()> {
+    let attempts = LoginAttempts(web_pool(&pool).await?);
+    let pending = SignIn::generate();
+    let response = callback(&pending.state);
+    let nonce = pending.nonce.clone();
+    let key = attempts.save(pending).await.unwrap();
+    assert!(BrowserKey::parse(key.value()).is_some());
+    let wrong_browser = BrowserKey(State::generate());
+    assert!(
+        attempts
+            .consume(&wrong_browser, &response)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let wrong_state = callback(&State::generate());
+    assert!(
+        attempts
+            .consume(&key, &wrong_state)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (first, second) = tokio::join!(
+        attempts.consume(&key, &response),
+        attempts.consume(&key, &response)
+    );
+    let consumed = [first.unwrap(), second.unwrap()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    assert_eq!(consumed.len(), 1);
+    assert_eq!(consumed[0].0.nonce.expose(), nonce.expose());
+    assert!(attempts.consume(&key, &response).await.unwrap().is_none());
+
+    let pending = SignIn::generate();
+    let response = callback(&pending.state);
+    let key = attempts.save(pending).await.unwrap();
+    sqlx::query("UPDATE sessions.oidc_login_attempt SET expires_at = pg_catalog.now()")
+        .execute(&pool)
+        .await?;
+    assert!(attempts.consume(&key, &response).await.unwrap().is_none());
+    attempts.0.close().await;
+    Ok(())
+}
+
+async fn browser_request(
+    app: &HardenedRouter,
+    method: Method,
+    path: &str,
+    cookie: Option<&str>,
+) -> Reply {
+    let mut request = Request::builder().method(method.clone()).uri(path);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    if method == Method::POST {
+        request = request.header(header::ORIGIN, FIXTURE_URL);
+    }
+    send_request(app, Actor::Anonymous, request.body(Body::empty()).unwrap()).await
+}
+
+fn response_cookie(reply: &Reply, prefix: &str) -> String {
+    reply
+        .headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|header| header.to_str().ok())
+        .find(|cookie| cookie.starts_with(prefix) && !cookie.contains("Max-Age=0"))
+        .and_then(|cookie| cookie.split(';').next())
+        .unwrap()
+        .to_owned()
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -> sqlx::Result<()> {
+    let database = web_pool(&pool).await?;
+    let provider = fixture_provider().await;
+    let client = Oidc::new(
+        &Issuer::parse(&provider.issuer).unwrap(),
+        &BaseUrl::parse(FIXTURE_URL).unwrap(),
+        ClientId::new(CLIENT_ID),
+        ClientSecret::new(FIXTURE_SECRET),
+        provider.client.http.clock.clone(),
+    )
+    .unwrap();
+    let app = serve::app_with_login(
+        public_state(),
+        LoginState {
+            oidc: Arc::new(client),
+            attempts: LoginAttempts::new(database.clone()),
+            sessions: WebSessionStore::new(database.clone()),
+            base: BaseUrl::parse(FIXTURE_URL).unwrap(),
+        },
+    );
+
+    let anonymous = browser_request(&app, Method::GET, "/account", None).await;
+    assert_eq!(anonymous.status, StatusCode::SEE_OTHER);
+    assert_eq!(anonymous.headers[header::LOCATION], "/login");
+    let head = browser_request(&app, Method::HEAD, "/login", None).await;
+    assert_eq!(head.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(!head.headers.contains_key(header::SET_COOKIE));
+
+    let beginning = browser_request(&app, Method::GET, "/login", None).await;
+    assert_eq!(beginning.status, StatusCode::SEE_OTHER);
+    assert_eq!(beginning.headers[header::CACHE_CONTROL], "no-store");
+    let pending = response_cookie(&beginning, "__Host-stackwatch-login=");
+    let authorize = Url::parse(beginning.headers[header::LOCATION].to_str().unwrap()).unwrap();
+    let fields = authorize
+        .query_pairs()
+        .collect::<std::collections::HashMap<_, _>>();
+    *provider.accepted.lock().unwrap() = Some((
+        Nonce::new(fields["nonce"].clone()),
+        fields["code_challenge"].to_string(),
+    ));
+    let callback = format!(
+        "{CALLBACK_PATH}?code={FIXTURE_CODE}&state={}",
+        fields["state"]
+    );
+    let signed_in = browser_request(&app, Method::GET, &callback, Some(&pending)).await;
+    assert_eq!(signed_in.status, StatusCode::SEE_OTHER);
+    assert_eq!(signed_in.headers[header::LOCATION], "/account");
+    assert_eq!(signed_in.headers[header::REFERRER_POLICY], "no-referrer");
+    let active = response_cookie(&signed_in, "__Host-stackwatch=");
+    let account = browser_request(&app, Method::GET, "/account", Some(&active)).await;
+    assert_eq!(account.status, StatusCode::OK);
+    assert_eq!(account.headers[header::CACHE_CONTROL], "no-store");
+    assert!(
+        std::str::from_utf8(&account.body)
+            .unwrap()
+            .contains("You’re signed in")
+    );
+
+    let stylesheet = format!("/static/{}", crate::assets::STYLESHEET_FILE);
+    let asset = browser_request(&app, Method::GET, &stylesheet, Some(&active)).await;
+    assert_eq!(asset.status, StatusCode::OK);
+    assert_eq!(
+        asset.headers[header::CACHE_CONTROL],
+        "public, max-age=31536000, immutable"
+    );
+    assert!(!asset.headers.contains_key(header::SET_COOKIE));
+
+    let replayed = browser_request(&app, Method::GET, &callback, Some(&pending)).await;
+    assert_eq!(replayed.status, StatusCode::BAD_REQUEST);
+    let logout = browser_request(&app, Method::POST, "/logout", Some(&active)).await;
+    assert_eq!(logout.status, StatusCode::OK);
+    assert_eq!(logout.headers["clear-site-data"], "\"cache\", \"storage\"");
+    let logout_page = std::str::from_utf8(&logout.body).unwrap();
+    assert!(logout_page.contains("/end-session\""));
+    assert!(logout_page.contains(crate::assets::LOGOUT_SCRIPT_FILE));
+    assert!(!logout_page.contains("id_token_hint"));
+    let revoked = browser_request(&app, Method::GET, "/account", Some(&active)).await;
+    assert_eq!(revoked.status, StatusCode::SEE_OTHER);
+    database.close().await;
+    Ok(())
+}

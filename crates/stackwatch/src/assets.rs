@@ -19,6 +19,7 @@ const CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 // build.rs generates the stylesheet name. Update the served names and
 // references of the checked-in assets (fonts and notices) if they change.
 pub(crate) const STYLESHEET_FILE: &str = env!("STACKWATCH_STYLESHEET_FILE");
+pub(crate) const LOGOUT_SCRIPT_FILE: &str = "logout-bdeb1438f456a294.js";
 
 macro_rules! asset {
     ($path:expr, $source:literal, $content_type:literal) => {
@@ -36,6 +37,11 @@ static ASSETS: &[Asset] = &[
         content_type: "text/css; charset=utf-8",
         body: include_bytes!(concat!(env!("OUT_DIR"), "/stackwatch.css")),
     },
+    asset!(
+        LOGOUT_SCRIPT_FILE,
+        "logout.js",
+        "text/javascript; charset=utf-8"
+    ),
     asset!(
         "THIRD-PARTY-NOTICES-af6a488de1494c37.txt",
         "THIRD-PARTY-NOTICES.txt",

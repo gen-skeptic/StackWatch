@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="account-heading">
+  <h1 id="account-heading">Your StackWatch account</h1>
+  <p>You’re signed in. Software monitoring and alerts are still in development.</p>
+  <form action="/logout" method="post">
+    <button class="button button-primary" type="submit">Sign out</button>
+  </form>
+</section>
+{% endblock %}

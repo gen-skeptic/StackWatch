@@ -9,15 +9,7 @@ targets = ["x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu"]
 # unless it is listed below with a reason and a review date.
 yanked = "deny"
 unmaintained = "all"
-ignore = [
-  # D18 (docs/architecture.md): RUSTSEC-2023-0071, Marvin Attack, a timing
-  # side channel in the `rsa` crate. Accepted until 2027-03-01. `openidconnect`
-  # 4.1.0 pulls in `rsa` 0.9; the advisory concerns signing and decrypting with
-  # private keys, and Stack Watch only verifies signatures with public keys.
-  # Review date: 2027-03-01 (task E19). Watch for an `openidconnect` release on
-  # `rsa` 0.10, then remove this entry. Extending the date is Erich's decision.
-  { id = "RUSTSEC-2023-0071", reason = "D18: accepted until 2027-03-01; openidconnect verifies only, never signs or decrypts" },
-]
+ignore = []
 
 [licenses]
 # Allow-list. Adding a license is a reviewed change to this file.
@@ -36,8 +28,8 @@ allow = [
 ]
 
 [bans]
-# F1: scope the D18 advisory exception to how `rsa` is used. Only
-# `openidconnect` (verify-only) may depend on it; a direct dependency fails.
+# F1: keep direct `rsa` dependencies banned. The advisory above is enforced
+# if the dependency resolves through `openidconnect` in a future change.
 # F3: unmaintained or unsound YAML crates are on the radar Hold list
 # (docs/architecture.md; research note 06, security and privacy).
 deny = [

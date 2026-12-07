@@ -13,25 +13,33 @@ workspace = true
 
 [dependencies]
 askama = { version = "0.16.1", default-features = false, features = ["std", "derive"] }
+async-trait = "0.1.92"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "4.6.10", features = ["derive"] }
 hyper = { version = "1.13.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["http1", "server-graceful", "service", "tokio"] }
-sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs-native-roots", "postgres", "macros", "migrate", "uuid"] }
+jwtf-proto = "=0.0.1-alpha.2"
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
+serde_json = "1.0"
+sha2 = { version = "0.11.3", default-features = false }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs-native-roots", "postgres", "macros", "migrate", "uuid", "json", "time"] }
 time = { version = "0.3.55", features = ["formatting"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "net", "sync", "time"] }
 tower = { version = "0.5", default-features = false }
 tower-http = { version = "0.7.1", default-features = false, features = ["catch-panic", "timeout"] }
+tower-sessions = { version = "=0.15.0", default-features = false, features = ["axum-core"] }
 tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json"] }
+url = "2.5"
 uuid = { version = "=1.29.3", features = ["v7"] }
 
 [build-dependencies]
 sha2 = { version = "0.11.3", default-features = false }
 
 [dev-dependencies]
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["ring-io"] }
+base64 = "0.22"
 axum = { version = "0.8.9", default-features = false, features = ["form"] }
 futures-util = { version = "0.3", default-features = false }
-serde_json = "1.0"
 tokio = { version = "1.54.1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
