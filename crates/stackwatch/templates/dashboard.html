@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="dashboard-heading">
+  <h1 class="page-title" id="dashboard-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Dashboard</h1>
+  {% if stacks.is_empty() %}
+  <div class="panel-cut empty dot-grid">
+    <h2>Get started with your first stack</h2>
+    <p>Create a stack and add software or sites to see them here.</p>
+    <div class="actions"><a class="button button-primary" href="/stack/new">Create a stack</a></div>
+  </div>
+  {% else %}
+  <section class="panel" aria-labelledby="workspace-summary">
+    <h2 class="section-heading" id="workspace-summary">Workspace summary</h2>
+    <dl class="kv">
+      <dt><a href="/stack">Stacks</a></dt><dd class="mono">{{ stacks.len() }}</dd>
+      <dt>Saved software versions</dt><dd class="mono">{{ software }}</dd>
+      <dt><a href="/findings">Active findings</a></dt><dd class="mono">{{ findings }}</dd>
+      <dt><a href="/sites">Sites</a></dt><dd class="mono">{{ sites }}</dd>
+    </dl>
+  </section>
+  <div class="table-wrap" role="region" aria-labelledby="dashboard-stacks" tabindex="0">
+    <table class="table">
+      <caption id="dashboard-stacks">Your stacks</caption>
+      <thead><tr><th scope="col">Stack</th><th scope="col">Software versions</th><th scope="col">Active findings</th><th scope="col">Sites</th></tr></thead>
+      <tbody>
+        {% for stack in stacks %}
+        <tr><th scope="row"><a href="/stack/{{ stack.id }}">{{ stack.name }}</a></th>
+          <td class="mono">{{ stack.software }}</td><td class="mono">{{ stack.findings }}</td><td class="mono">{{ stack.sites }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

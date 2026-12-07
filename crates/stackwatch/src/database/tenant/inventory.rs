@@ -139,6 +139,14 @@ pub(crate) enum ApplyImport {
     Stale,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StackCheckRequest {
+    Queued,
+    CoolingDown,
+    Empty,
+    Forbidden,
+}
+
 fn row(action: &'static str, item: &ParsedItem, previous: &str, version: &str) -> PlanRow {
     PlanRow {
         action,
@@ -231,6 +239,32 @@ fn reconcile(active: &[ActiveItem], incoming: &[ParsedItem]) -> ImportPlan {
 }
 
 impl WebTransaction {
+    pub(crate) async fn request_stack_check(
+        &mut self,
+        stack_id: Uuid,
+    ) -> sqlx::Result<StackCheckRequest> {
+        let outcome: String = query_scalar("SELECT app.request_stack_check($1)")
+            .bind(stack_id)
+            .fetch_one(&mut *self.0)
+            .await?;
+        match outcome.as_str() {
+            "queued" => Ok(StackCheckRequest::Queued),
+            "cooling_down" => Ok(StackCheckRequest::CoolingDown),
+            "empty" => Ok(StackCheckRequest::Empty),
+            "forbidden" => Ok(StackCheckRequest::Forbidden),
+            _ => Err(sqlx::Error::Protocol(
+                "unknown stack check request outcome".into(),
+            )),
+        }
+    }
+
+    pub(crate) async fn stack_check_pending(&mut self, stack_id: Uuid) -> sqlx::Result<bool> {
+        query_scalar("SELECT app.stack_check_pending($1)")
+            .bind(stack_id)
+            .fetch_one(&mut *self.0)
+            .await
+    }
+
     pub(crate) async fn inventory_stack(
         &mut self,
         id: Uuid,
@@ -751,6 +785,157 @@ mod tests {
                     .password(&format!("{password}-sw_web")),
             )
             .await
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+    async fn stack_checks_are_scoped_and_concurrent_requests_share_one_cooldown(
+        admin: PgPool,
+    ) -> sqlx::Result<()> {
+        let pool = fixture(&admin).await?;
+        let can_write_queue: bool = query_scalar(
+            "SELECT has_table_privilege('sw_web', 'ops.match_job', 'INSERT')
+                 OR has_table_privilege('sw_web', 'ops.stack_check_request', 'INSERT')",
+        )
+        .fetch_one(&admin)
+        .await?;
+        assert!(!can_write_queue);
+        let mut users = Vec::new();
+        for subject in ["owner", "editor", "viewer", "outsider"] {
+            let id: Uuid = query_scalar("SELECT app.upsert_login($1, $2)")
+                .bind("https://stack-check.example.test")
+                .bind(subject)
+                .fetch_one(&pool)
+                .await?;
+            users.push(UserId(id));
+        }
+        let [owner, editor, viewer, outsider]: [UserId; 4] = users.try_into().unwrap();
+        let team: Uuid = query_scalar(
+            "INSERT INTO app.team (name, kind) VALUES ('Check fixture', 'shared') RETURNING id",
+        )
+        .fetch_one(&admin)
+        .await?;
+        query(
+            "INSERT INTO app.team_member (team_id, user_id, role)
+             VALUES ($1, $2, 'owner'), ($1, $3, 'editor'), ($1, $4, 'viewer')",
+        )
+        .bind(team)
+        .bind(owner.0)
+        .bind(editor.0)
+        .bind(viewer.0)
+        .execute(&admin)
+        .await?;
+
+        let mut tx = WebTransaction::begin(&pool, owner).await?;
+        let stack = tx
+            .create_stack(TeamId(team), "Recheck this stack")
+            .await?
+            .id;
+        let other = tx.create_stack(TeamId(team), "Another stack").await?.id;
+        assert_eq!(
+            tx.request_stack_check(stack).await?,
+            StackCheckRequest::Empty
+        );
+        assert!(!tx.stack_check_pending(stack).await?);
+        tx.commit().await?;
+
+        let [active, retrying, retired, unrelated] = [1, 2, 3, 4].map(Uuid::from_u128);
+        query(
+            "INSERT INTO app.stack_item (id, stack_id, raw_name, item_key, version_spec, removed_at)
+             VALUES ($3, $1, 'Active', 'active', '1', NULL),
+                    ($4, $1, 'Retrying', 'retrying', '1', NULL),
+                    ($5, $1, 'Retired', 'retired', '1', pg_catalog.now()),
+                    ($6, $2, 'Unrelated', 'unrelated', '1', NULL)",
+        )
+        .bind(stack)
+        .bind(other)
+        .bind(active)
+        .bind(retrying)
+        .bind(retired)
+        .bind(unrelated)
+        .execute(&admin)
+        .await?;
+        query("DELETE FROM ops.match_job WHERE subject_key <> $1")
+            .bind(retrying.to_string())
+            .execute(&admin)
+            .await?;
+        query(
+            "UPDATE ops.match_job SET attempts = 2, generation = 4,
+                    enqueued_at = pg_catalog.now() + interval '1 minute' WHERE subject_key = $1",
+        )
+        .bind(retrying.to_string())
+        .execute(&admin)
+        .await?;
+
+        for user in [viewer, outsider] {
+            let mut tx = WebTransaction::begin(&pool, user).await?;
+            assert_eq!(
+                tx.request_stack_check(stack).await?,
+                StackCheckRequest::Forbidden
+            );
+            assert!(!tx.stack_check_pending(stack).await?);
+            tx.commit().await?;
+        }
+
+        let request = |user| {
+            let pool = &pool;
+            async move {
+                let mut tx = WebTransaction::begin(pool, user).await?;
+                let outcome = tx.request_stack_check(stack).await?;
+                tx.commit().await?;
+                Ok::<_, sqlx::Error>(outcome)
+            }
+        };
+        let outcomes = tokio::try_join!(request(owner), request(editor))?;
+        assert!(matches!(
+            outcomes,
+            (StackCheckRequest::Queued, StackCheckRequest::CoolingDown)
+                | (StackCheckRequest::CoolingDown, StackCheckRequest::Queued)
+        ));
+
+        let mut tx = WebTransaction::begin(&pool, editor).await?;
+        assert!(tx.stack_check_pending(stack).await?);
+        assert!(!tx.stack_check_pending(other).await?);
+        tx.commit().await?;
+        let mut worker = admin.begin().await?;
+        query("SET LOCAL ROLE sw_worker")
+            .execute(&mut *worker)
+            .await?;
+        let jobs: Vec<(String, i32, i64, bool)> = query_as(
+            "SELECT subject_key, attempts, generation, enqueued_at > pg_catalog.now()
+               FROM ops.match_job WHERE subject_kind = 'item' ORDER BY subject_key",
+        )
+        .fetch_all(&mut *worker)
+        .await?;
+        assert_eq!(
+            jobs,
+            [
+                (active.to_string(), 0, 1, false),
+                (retrying.to_string(), 2, 4, true)
+            ]
+        );
+        query("DELETE FROM ops.match_job")
+            .execute(&mut *worker)
+            .await?;
+        worker.commit().await?;
+
+        let mut tx = WebTransaction::begin(&pool, owner).await?;
+        assert!(!tx.stack_check_pending(stack).await?);
+        assert_eq!(
+            tx.request_stack_check(stack).await?,
+            StackCheckRequest::CoolingDown
+        );
+        tx.commit().await?;
+        query(
+            "UPDATE ops.stack_check_request SET requested_at = pg_catalog.now() - interval '5 minutes'
+              WHERE stack_id = $1",
+        )
+        .bind(stack)
+        .execute(&admin)
+        .await?;
+        assert_eq!(request(editor).await?, StackCheckRequest::Queued);
+        pool.close().await;
+        Ok(())
     }
 
     #[sqlx::test(migrations = false)]

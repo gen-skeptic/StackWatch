@@ -689,6 +689,7 @@ mod tests {
     use sqlx::{ConnectOptions, raw_sql};
     use uuid::Uuid;
 
+    use crate::database::tenant::inventory::StackCheckRequest;
     use crate::database::tenant::{StackItem, UserId, WebTransaction};
     use crate::monitoring::feeds::{EolRelease, Identifier, PackageConditions};
     use crate::monitoring::findings::{process_next, start_evaluator_run};
@@ -785,6 +786,22 @@ mod tests {
         assert_eq!(shown.monitoring_label(), "Known vulnerability");
         assert_eq!(shown.finding_id, Some(finding));
         assert!(shown.checked_on.is_some());
+
+        let mut tx = WebTransaction::begin(&web, UserId(user)).await?;
+        assert_eq!(
+            tx.request_stack_check(stack).await?,
+            StackCheckRequest::Queued
+        );
+        assert!(tx.stack_check_pending(stack).await?);
+        tx.commit().await?;
+        assert!(process_next(&worker, OffsetDateTime::now_utc()).await?);
+        let mut tx = WebTransaction::begin(&web, UserId(user)).await?;
+        assert!(!tx.stack_check_pending(stack).await?);
+        tx.commit().await?;
+        assert_eq!(
+            item_for_web(&web, user, stack).await?.finding_id,
+            Some(finding)
+        );
 
         let mut scoped = web.begin().await?;
         query("SELECT pg_catalog.set_config('app.user_id',$1,true)")

@@ -99,7 +99,13 @@ async fn dns_fixture(
         "TXT" if mode == 0 => json!([]),
         "TXT" => {
             assert_eq!(name, "_stackwatch-verify.www.example.com");
-            json!([{"name": format!("{name}."), "type": 16, "data": format!("\"stackwatch={}\"", state.token)}])
+            let record_name = if mode == 7 {
+                "_stackwatch-verify.example.com.".to_owned()
+            } else {
+                format!("{name}.")
+            };
+            let token = if mode == 6 { Uuid::nil() } else { state.token };
+            json!([{"name": record_name, "type": 16, "data": format!("\"stackwatch={token}\"")}])
         }
         "A" => {
             assert_eq!(name, "www.example.com");
@@ -244,7 +250,7 @@ async fn site_worker_requires_dns_ownership_and_keeps_private_results(
     let client = http_client().unwrap();
     let site_state = "SELECT state FROM app.site WHERE id=$1";
 
-    for mode in [0, 1, 3] {
+    for mode in [0, 1, 3, 6, 7] {
         state.mode.store(mode, Ordering::Relaxed);
         queue_site(&worker, site).await?;
         let outcome = run_one(&worker, &client, &endpoints).await;

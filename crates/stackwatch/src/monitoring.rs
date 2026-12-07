@@ -95,7 +95,7 @@ impl Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
-fn enabled() -> bool {
+pub(crate) fn enabled() -> bool {
     std::env::var("STACKWATCH_MONITORING_ENABLED").as_deref() == Ok("true")
 }
 

@@ -924,6 +924,9 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
     let anonymous = browser_request(&app, Method::GET, "/account", None).await;
     assert_eq!(anonymous.status, StatusCode::SEE_OTHER);
     assert_eq!(anonymous.headers[header::LOCATION], "/login");
+    let dashboard = browser_request(&app, Method::GET, "/dashboard", None).await;
+    assert_eq!(dashboard.status, StatusCode::SEE_OTHER);
+    assert_eq!(dashboard.headers[header::LOCATION], "/login");
     let head = browser_request(&app, Method::HEAD, "/login", None).await;
     assert_eq!(head.status, StatusCode::METHOD_NOT_ALLOWED);
     assert!(!head.headers.contains_key(header::SET_COOKIE));
@@ -958,8 +961,30 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             .unwrap()
             .contains("You’re signed in")
     );
+    sqlx::query(
+        "WITH other_team AS (
+             INSERT INTO app.team (name, kind) VALUES ('Another team', 'shared') RETURNING id
+         )
+         INSERT INTO app.stack (team_id, name) SELECT id, 'Other team stack' FROM other_team",
+    )
+    .execute(&pool)
+    .await?;
+    let empty_dashboard = browser_request(&app, Method::GET, "/dashboard", Some(&active)).await;
+    assert_eq!(empty_dashboard.status, StatusCode::OK);
+    assert_eq!(empty_dashboard.headers[header::CACHE_CONTROL], "no-store");
+    let empty_html = std::str::from_utf8(&empty_dashboard.body).unwrap();
+    assert!(empty_html.contains(r#"<a href="/dashboard" aria-current="page">Dashboard</a>"#));
+    assert!(empty_html.contains("Get started with your first stack"));
+    assert!(!empty_html.contains("Other team stack"));
+
     let second_device = fixture_sign_in(&app, &provider).await;
     exercise_workspace(&app, &active, &second_device).await;
+    let dashboard = browser_request(&app, Method::GET, "/dashboard", Some(&active)).await;
+    assert_eq!(dashboard.status, StatusCode::OK);
+    let dashboard_html = std::str::from_utf8(&dashboard.body).unwrap();
+    assert!(dashboard_html.contains("Home lab"));
+    assert!(dashboard_html.contains("Saved software versions"));
+    assert!(!dashboard_html.contains("Other team stack"));
     exercise_account(&app, &active, &pool).await?;
     let active = exercise_step_up(&app, &active, &provider).await;
 

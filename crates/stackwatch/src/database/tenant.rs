@@ -165,7 +165,7 @@ impl WebTransaction {
                                   CASE item.kind WHEN 'package' THEN interval '3 hours' ELSE interval '24 hours' END
                               THEN 'partly_checked'
                          ELSE checked.status END AS monitoring_status,
-                    pg_catalog.to_char(checked.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS checked_on,
+                    pg_catalog.to_char(checked.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS checked_on,
                     issue.id AS finding_id,
                     (item.kind = 'package' AND item.resolution = 'range') AS needs_lockfile
                FROM app.stack_item AS item
