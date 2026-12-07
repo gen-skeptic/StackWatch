@@ -260,7 +260,7 @@ A current PostgreSQL major version that the cluster's CloudNativePG supports, ch
 
 | Table | Key and main columns |
 | --- | --- |
-| `app_user` | `id`; unique `(idp_issuer, idp_subject)`; `display_name`; `created_at`, `last_login_at`. No upstream email, no `deleted_at` |
+| `app_user` | `id`; unique `(idp_issuer, idp_subject)`; `display_name`; `created_at`, `last_login_at`. Sign-in email and credentials stay with the identity service. No `deleted_at` |
 | `email_address` | `id`; `user_id`; `address`; `verified_at`; `token_hash`, `token_expires_at`. One per user in v1 |
 | `team` | `id`; `name`; `kind` (`personal` or `shared`); `personal_owner_id` unique when set |
 | `team_member` | primary key `(team_id, user_id)`; `role` (`owner`, `editor`, `viewer`) |
@@ -346,10 +346,15 @@ sequenceDiagram
   W->>W: pre-login session with state, nonce and PKCE verifier
   W-->>B: 303 to authorize (openid profile, S256 PKCE)
   B->>A: authorize
-  A-->>B: sign-in page with the three sources
-  B->>S: sign in upstream
-  S-->>A: callback
-  A->>A: first sign-in runs enrollment, External user in stackwatch-users
+  A-->>B: sign-in page with social and email options
+  alt GitHub, Google or Microsoft
+    B->>S: sign in upstream
+    S-->>A: callback
+    A->>A: first sign-in enrolls an External user in stackwatch-users
+  else Email and password
+    B->>A: create an account or sign in
+    A->>A: check password and verify the address for new accounts
+  end
   A-->>B: 302 to /auth/callback with code and state
   B->>W: GET /auth/callback
   W->>A: token request with code and PKCE verifier
@@ -359,13 +364,23 @@ sequenceDiagram
   W-->>B: 303 to /stack, or to /onboarding/email if no verified address
 ```
 
-- **Identity.** The account key is `(iss, sub)`. The app requests `openid profile` only: it discards upstream email (D2), so it does not ask for the `email` scope, and the provider's `email` scope mapping is removed. The user enters an alert address, which the worker verifies with a single-use link (128-bit token, stored hashed, 24 hours).
-- **Sign-in page.** StackWatch shows one "Sign in or create an account" button; the identity instance shows the three source buttons in its branded page. This differs from [08](research/08-ux-and-design-system.md) flow 2; preselecting a source from the app is not documented in the notes.
+- **Identity.** The public app uses one OIDC client and keys accounts by `(iss, sub)`. It requests `openid profile`. Authentik omits the email claim and discards email from upstream social sources (D2). Authentik holds local passwords and verified sign-in addresses. Each local or social identity gets its own subject. Sharing an email address never links accounts. The user separately chooses an alert address, which the worker verifies with a single-use link (128-bit token, hashed at rest, 24 hours).
+- **Sign-in page.** StackWatch opens the branded Authentik page at `login.stackwatch.dautel.io`. It offers GitHub, Google and Microsoft for sign-in or account creation, plus separate actions to create an account with email and to sign in with email. A returning email user can request password recovery there.
 - **Session.** Server-side in PostgreSQL. Cookie `__Host-`, `Secure` from configuration, `HttpOnly`, `SameSite=Lax`. 1 hour idle and 24 hours absolute ([06](research/06-security-and-privacy.md)). The access token is dropped after sign-in. No refresh token is issued. The account page offers "Sign out everywhere".
 - **Quotas until the email is verified:** one stack, 50 items, no sites, no alerts. After: 20 stacks, 5,000 items per import ([02](research/02-matching-and-data-model.md)), 5 sites per team, 10 imports an hour. Starting numbers to tune.
 - **Step-up.** Account deletion (and Approve, when it exists) sends the user to authorize with `prompt=login` and checks that `auth_time` is within **5 minutes** of the confirming request.
 - **Admin (agents host).** The agents process is a second OIDC client in the StackWatch identity instance, bound to `stackwatch-admins` only (part of N2). A session is admin when the groups claim holds `stackwatch-admins` and `amr` holds the MFA entry from the WebAuthn stage ([04-identity-setup](research/04-identity-setup.md), section 4.9). Admin sessions last 15 minutes idle and 12 hours absolute. **Removing someone from `stackwatch-admins` takes effect at their next sign-in or step-up**, which is at most 12 hours later and within 15 minutes if they are idle; Erich can end it at once by deleting that admin's agents sessions. The app can't check group membership on every request without an Authentik API token, which the agents pod does not get, so this lag of up to 12 hours is part of N2's residual risk for Erich.
 - **JWKS.** Provider metadata is cached and refreshed hourly, with one rediscovery on an unknown `kid` ([03](research/03-rust-web-stack.md)). Only RS256 is accepted.
+
+#### Email and password launch requirements
+
+Authentik owns separate public enrollment, verification and recovery flows for ordinary External users under `stackwatch/local`. A new local account joins `stackwatch-users` and becomes eligible for app OIDC only after email verification. Recovery is scoped to verified local accounts. Public flows never enroll privileged users or change their credentials. The operator sign-in and Agents admission gates continue to apply.
+
+Before enabling the email option, verify on the deployment that:
+
+- The dedicated Authentik instance delivers verification and reset mail through the approved authenticated SMTP relay. Limit egress to that relay and its configured port. The links are HTTPS on the public login host, single-use and time-limited. Exercise new signup, repeat email sign-in and password reset with a test mailbox.
+- Sign-up and recovery return a generic confirmation that does not reveal whether an address belongs to a local, social or privileged account. Apply rate limits to sign-in, enrollment, recovery and mail dispatch. Confirm that failed delivery leaves unverified accounts ineligible and that expired or used links cannot activate an account or change a password.
+- The public edge serves the required Authentik flow and OIDC routes while the private operator and Agents gates hold. Confirm that a verified local account reaches the app as an ordinary user, that the app never receives sign-in email or credentials, and that sign-in and recovery cannot merge or admit social or privileged accounts through the local flow.
 
 ### Ingest and matching, per source
 
@@ -465,7 +480,7 @@ Hosting follows [05](research/05-hosting-and-delivery.md) and [04-identity-setup
 | orphan-check CronJob | The login host's pinned address on 443 (N3) |
 | offsite-copy CronJob | The primary backup store's pinned address and port; public TCP 443 with private ranges excluded, narrowed to the off-site provider's addresses once Erich names it (D33) |
 | worker | Public TCP 443 and 587, private ranges excluded; the fixed DNS resolver on its DoT or DoH port |
-| Authentik server and worker | Public TCP 443, private ranges excluded (no 587: the identity instance sends no mail, D6) |
+| Authentik server and worker | Public TCP 443, private ranges excluded. Email and password launch additionally requires egress scoped to the approved SMTP relay and port (D6) |
 | Databases | The primary backup store only (below) |
 
 The login host's pinned address is written in the runbook and re-checked in phase 0; if it changes, sign-in breaks, which the OIDC discovery alert (operator alerting) reports at once.
@@ -494,7 +509,7 @@ The excluded private ranges are 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.6
   - **Circuit breaker.** The run aborts with no deletions if the app's subject list for the configured issuer is empty, if it is more than 10% smaller than at the last completed run, or if candidates exceed the larger of 5 and 2% of External users under `stackwatch/`. A wrong or empty view after a restore, a changed issuer or a changed subject mode all show up as one of these.
   - **Dry runs.** The first two runs, and the first run after any change to its configuration (issuer, scope, excluded groups, thresholds, token or image), only count and delete nothing; the job compares a fingerprint of its configuration with the last run's. The restore runbook suspends the CronJob, and it resumes only after a dry run whose counts the admin has checked.
   - **Record and alert.** Every run writes its counts to `ops.job_run` (subjects, External users, excluded, candidates, deleted, dry run or not, outcome). An abort is recorded as `aborted` and reaches Erich through the operator-alerting route. Logs carry counts only.
-  - **Blast radius if the token leaks:** the holder can list StackWatch users' identity records (generated usernames and names from sign-in providers) and delete them, which locks users out and orphans their StackWatch data until they sign up again. It can't read StackWatch data or touch the admin account if the scope check passes. A leak needs the cluster, the GitOps repository's age key or the pod, not the internet-facing web pod.
+  - **Blast radius if the token leaks:** the holder can list StackWatch users' identity records, including local sign-in email addresses, and delete them, which locks users out and orphans their StackWatch data until they sign up again. It can't read StackWatch data or touch the admin account if the scope check passes. A leak needs the cluster, the GitOps repository's age key or the pod, not the internet-facing web pod.
 - **Delivery.** GitHub-hosted runners only. The image is a static musl binary on distroless `static-debian13:nonroot`, pinned by digest, built in the Alpine Rust image. Flux applies a migrations Kustomization before the app Kustomization (`dependsOn`).
 - **Rollback.** Reverting the promotion pull request is the rollback. To make it safe:
   - migrations are expand-then-contract, so version N runs on schema N+1;
@@ -661,7 +676,7 @@ D-numbers are this document's numbering of the [index](README.md#_-decisions-for
 | D3 | Admin route | Separate route plus a deny-list, tested against normalisation variants | Agree | Staging |
 | D4 | Admin MFA for the Agents page | Admin MFA gates the v1 Agents admin session (the `stackwatch-admins` group and the WebAuthn MFA entry in `amr`), and Approve later. It is verified at deployment: Erich decided on 2026-12-02 to run the phase 0 checks against the actual deployment, not a lab. If MFA is not assured there, Erich decides a fallback: (a) passwordless WebAuthn for the admin account; (b) Pangolin sign-in with enforced MFA plus a written risk acceptance, which accepting is Erich's decision; or (c) the Agents page out of v1 | Verify at deployment. If it is not assured, fallback (a) is recommended; accepting (b)'s risk is Erich's decision | Deployment verification |
 | D5 | CAPTCHA at launch | None at launch; quotas and a monthly new-account count first; add one if abuse shows, preferring a self-hostable script | Note had none; ours | Not blocking |
-| D6 | Mail for the identity instance | None until needed; nothing goes to the public from it, and its egress has no mail port | Note had none; ours | Not blocking |
+| D6 | Mail for the identity instance | Authenticated SMTP through a scoped relay for local email verification and recovery | Verify delivery before enabling email signup | Email signup launch |
 | D7 | Patch commitment for the identity instance | Accept 72 hours; DevOps prepares the GitOps pull request the same day; a standing approval for Authentik security patches after a staging check | Agree, plus standing approval | Launch |
 | D8 | `login.stackwatch.dautel.io` and its DNS record | Approve | Agree | Staging |
 | D9 | KEV precision | A: product-level, version evaluated where a KEV CVE joins OSV | Agree | Not blocking |
@@ -687,7 +702,7 @@ D-numbers are this document's numbering of the [index](README.md#_-decisions-for
 | D29 | Runtime base image | Distroless `static-debian13:nonroot` by digest | Agree | Not blocking |
 | D30 | Builder approach | Alpine Rust image by digest, plus a static-binary check | Agree | Not blocking |
 | D31 | Egress for the app | Narrow per-pod egress (table above); worker public 443 and 587 with private ranges excluded; proxy before wide promotion. The written risk acceptance includes the phase 0 egress IP audit result | Agree, narrowed | Staging |
-| D32 | Egress for the identity instance | Public 443 with private ranges excluded, no mail port; first candidate for the proxy | Agree | Staging |
+| D32 | Egress for the identity instance | Public 443 with private ranges excluded. Add only the approved relay and port for sign-in mail (D6) | Verify scope at deployment | Staging and email signup launch |
 | D33 | Database and backups | CloudNativePG, one instance; a primary backup store we run (Erich names it); an off-site copy encrypted before upload with a key we hold. A privacy item: Erich chooses the off-site provider, and P42 reviews it if it is a third party. RPO 15 minutes for the primary store and up to 24 hours for the off-site copy (daily schedule); RTO 8 hours proposed; backups keep deleted data 30 days | Agree, extended | Staging |
 | D34 | Promotion credential | GitHub App on the GitOps repository only | Agree | Staging |
 | D35 | GHCR visibility | Public | Agree | Staging |
@@ -712,7 +727,7 @@ D-numbers are this document's numbering of the [index](README.md#_-decisions-for
 | --- | --- | --- | --- | --- |
 | N1 | Staging hostname and sign-in | (a) a staging application in the StackWatch identity instance, bound to the admin and a tester group, behind Pangolin login; (b) staging against the mock OIDC server only; (c) a second identity instance | (a). Erich names the hostname and creates its DNS record | Staging |
 | N2 | Agents page hostname, sign-in and residual risk | (a) the `agents` Deployment on its own hostname behind Pangolin login, with a second OIDC client bound to `stackwatch-admins`, egress to published ranges only; the residual risks are an Anthropic key in a pod reachable behind Pangolin login, bounded by the workspace spend limit, and a lag of up to 12 hours (15 minutes if idle) before removing someone from `stackwatch-admins` takes effect, because the pod has no Authentik token to re-check groups per request; (b) no public route, reached by port-forward only; (c) leave the Agents page out of v1 | (a). Erich names the hostname. Adding a second client to the identity instance is the review [04-identity-setup](research/04-identity-setup.md) asks for any new application | WP13 |
-| N3 | Authentik account left behind after deletion | All options use the same narrowly scoped token (list and delete External users under `stackwatch/`; whether Authentik can narrow it that far is a WP2 deployment verification check). (a) The weekly orphan-check CronJob described under deployment, production only, with its circuit breaker and dry runs: gap up to 7 days after an abandoned unenrollment; the token sits in a pod with no inbound path. (b) The same check monthly: gap up to about 31 days. (c) Web deletes the Authentik account itself at deletion: no gap, but the token sits in the internet-facing web pod, so a web compromise gets the token's full blast radius (list and delete StackWatch identity records). (d) Erich runs the check by hand from his workstation: no token in the cluster, but it depends on him remembering. If the deployment verification shows the token can't be narrowed, (c) gets worse and (a) still keeps the token out of web | (a). Policy wording, **pending the WP2 deployment verification check** that usernames are generated and that no upstream email is stored ([04-identity-setup](research/04-identity-setup.md) proposes both and leaves generated usernames unverified): "If you close your account but leave before the last confirmation step, the sign-in record our identity service holds for you (a generated username, your name from your sign-in provider and that provider's account ID; no email address) is deleted within 7 days." | Launch |
+| N3 | Authentik account left behind after deletion | All options use the same narrowly scoped token (list and delete External users under `stackwatch/`; whether Authentik can narrow it that far is a WP2 deployment verification check). (a) The weekly orphan-check CronJob described under deployment, production only, with its circuit breaker and dry runs: gap up to 7 days after an abandoned unenrollment; the token sits in a pod with no inbound path. (b) The same check monthly: gap up to about 31 days. (c) Web deletes the Authentik account itself at deletion: no gap, but the token sits in the internet-facing web pod, so a web compromise gets the token's full blast radius (list and delete StackWatch identity records). (d) Erich runs the check by hand from his workstation: no token in the cluster, but it depends on him remembering. If the deployment verification shows the token can't be narrowed, (c) gets worse and (a) still keeps the token out of web | (a). Policy wording, **pending the WP2 deployment verification check** for generated usernames and discarded upstream email ([04-identity-setup](research/04-identity-setup.md)): "If you close your account but leave before the last confirmation step, our identity service deletes your sign-in record within 7 days. A social record holds a generated username, display name and provider account ID. An email account record includes the verified sign-in address and password hash." | Launch |
 | N4 | Audit record after deletion | (a) keep the deleted user's audit events with the user ID replaced by a peppered hash, for 13 months, then delete; (b) delete all of the user's audit events at deletion, which loses the record of what they did in shared teams; (c) keep them with the raw user ID, which we advise against | (a). Policy wording: "When you delete your account, we keep a record that it was deleted and of the changes it made in shared teams, without your name or email address, for 13 months." | WP11 |
 | N5 | Alert email content | (a) link-only: a count, the highest status word and a sign-in link, naming no item, version or stack; (b) item and finding names in the email, which sends stack details to the mail provider and makes the privacy claims in this document false | (a) | WP9 |
 | N6 | Review load on the only code owner | (a) keep one code owner, with two fixed review windows a week and small pull requests; (b) add a second code owner, who would also be able to approve production-bound code | (a) for v1; revisit if reviews hold the build up for more than a week | Build start |

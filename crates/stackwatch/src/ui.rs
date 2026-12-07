@@ -167,13 +167,18 @@ mod tests {
         );
         assert!(html.contains(r##"<a class="skip-link" href="#main">"##));
         assert!(html.contains("<header class=\"site-header\">"));
-        assert!(!html.contains("<nav"));
+        assert!(html.contains(r#"<nav class="actions" aria-label="On this page">"#));
         assert!(html.contains(r#"<main id="main" tabindex="-1""#));
-        assert!(html.contains("<title>Preview | StackWatch</title>"));
-        assert!(html.contains(r#"<h1 id="hero-title">StackWatch preview</h1>"#));
+        assert!(html.contains("<title>Software vulnerability monitoring | StackWatch</title>"));
+        assert!(html.contains(
+            r#"<h1 id="hero-title">Get notified on all your vulnerabilities <em>in real time</em> from one place.</h1>"#
+        ));
         assert!(
             html.contains("Account enrollment and email alerts are planned for a later release.")
         );
+        assert!(html.contains("GitHub, Google, Microsoft, or an email address and password."));
+        assert!(html.contains("href=\"#how-it-works\""));
+        assert!(html.contains("href=\"#data-sources\""));
         assert!(html.contains(&format!(
             r#"<link rel="stylesheet" href="/static/{}">"#,
             crate::assets::STYLESHEET_FILE
