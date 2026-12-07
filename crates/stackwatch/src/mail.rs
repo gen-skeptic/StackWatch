@@ -154,7 +154,7 @@ async fn claim(pool: &PgPool) -> sqlx::Result<Vec<Claim>> {
                 AND notice.attempts < 6 AND notice.next_attempt_at <= pg_catalog.now()
                 AND (notice.status = 'pending' OR
                      (notice.status = 'sending' AND notice.lease_until <= pg_catalog.now()))
-              RETURNING notice.id, notice.kind, notice.recipient, notice.alert_id,
+              RETURNING notice.id, notice.user_id, notice.kind, notice.recipient, notice.alert_id,
                         notice.verification_token, notice.lease_until
          )
          SELECT claimed.id, claimed.kind, claimed.recipient, claimed.verification_token,
@@ -217,6 +217,7 @@ fn warn(event: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::raw_sql;
 
     #[test]
     fn mail_contains_only_status_count_and_private_link() {
@@ -235,5 +236,112 @@ mod tests {
         assert!(body.contains("Actively exploited"));
         assert!(body.contains("https://stackwatch.example/findings"));
         assert!(!body.contains("person@example.test"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+    async fn worker_claims_verification_and_eligible_alerts(admin: PgPool) -> sqlx::Result<()> {
+        raw_sql("DO $$ BEGIN EXECUTE format('ALTER DATABASE %I OWNER TO sw_migrator', current_database()); END $$")
+            .execute(&admin).await?;
+        let seed =
+            std::env::var("STACKWATCH_TEST_ROLE_PASSWORD").expect("disposable role password");
+        let role_options = |role: &str| {
+            (*admin.connect_options())
+                .clone()
+                .username(role)
+                .password(&format!("{seed}-{role}"))
+        };
+        let migrator = PgPool::connect_with(role_options("sw_migrator")).await?;
+        let mut migrations = sqlx::migrate!("../../migrations");
+        migrations.dangerous_set_table_name("public._sqlx_migrations");
+        migrations.run(&migrator).await?;
+        let worker = PgPool::connect_with(role_options("sw_worker")).await?;
+
+        raw_sql(
+            "SELECT app.upsert_login('https://identity.example.test', subject)
+               FROM (VALUES ('verify'), ('immediate'), ('digest')) AS fixture(subject);
+             INSERT INTO app.email_address (user_id, address, verified_at, token_hash, token_expires_at)
+               SELECT id, idp_subject || '@example.test',
+                      CASE WHEN idp_subject <> 'verify' THEN now() - interval '1 hour' END,
+                      CASE WHEN idp_subject = 'verify' THEN sha256(convert_to('verification-fixture-token', 'UTF8')) END,
+                      CASE WHEN idp_subject = 'verify' THEN now() + interval '1 hour' END
+                 FROM app.app_user;
+             INSERT INTO app.notification (user_id, recipient, verification_token, kind)
+               SELECT id, 'verify@example.test', 'verification-fixture-token', 'verify'
+                 FROM app.app_user WHERE idp_subject = 'verify';
+             INSERT INTO app.alert_preference (user_id, delivery)
+               SELECT id, 'digest' FROM app.app_user WHERE idp_subject = 'digest';
+             INSERT INTO app.stack (team_id, name)
+               SELECT team.id, account.idp_subject FROM app.team AS team
+               JOIN app.app_user AS account ON account.id = team.personal_owner_id
+               WHERE account.idp_subject IN ('immediate', 'digest');
+             INSERT INTO app.stack_item (stack_id, raw_name, item_key, version_spec)
+               SELECT id, 'Fixture', 'fixture', '1.0' FROM app.stack;
+             INSERT INTO app.finding (stack_item_id, kind, subject_key, confidence, evidence, baseline)
+               SELECT item.id, eligible.kind, eligible.kind, 'version_matched', '{}', false
+                 FROM app.stack_item AS item JOIN app.stack AS stack ON stack.id = item.stack_id
+                 CROSS JOIN (VALUES ('vuln'), ('kev'), ('eol')) AS eligible(kind)
+                WHERE stack.name = 'digest' OR eligible.kind = 'vuln';
+             INSERT INTO app.finding_event (finding_id, revision, event, created_at)
+               SELECT id, 1, 'opened', now() FROM app.finding;",
+        )
+        .execute(&migrator)
+        .await?;
+        query("SELECT ops.prepare_notifications()")
+            .execute(&worker)
+            .await?;
+        let queued: i64 =
+            query_scalar("SELECT count(*) FROM app.notification WHERE status='pending'")
+                .fetch_one(&worker)
+                .await?;
+        assert_eq!(queued, 5);
+
+        raw_sql(
+            "UPDATE app.alert_preference SET kinds = ARRAY['kev', 'vuln'];
+             UPDATE app.notification SET next_attempt_at = now() -
+               CASE kind WHEN 'verify' THEN interval '3 minutes'
+                 WHEN 'immediate' THEN interval '2 minutes' ELSE interval '1 minute' END;",
+        )
+        .execute(&migrator)
+        .await?;
+
+        let verification = claim(&worker).await?;
+        assert_eq!(verification.len(), 1);
+        assert_eq!(verification[0].kind, "verify");
+        assert_eq!(verification[0].recipient, "verify@example.test");
+        assert_eq!(
+            verification[0].verification_token.as_deref(),
+            Some("verification-fixture-token")
+        );
+        assert_eq!(verification[0].count, None);
+        finish(&worker, &verification, true).await?;
+
+        let immediate = claim(&worker).await?;
+        assert_eq!(immediate.len(), 1);
+        assert_eq!(immediate[0].kind, "immediate");
+        assert_eq!(immediate[0].rank, Some(3));
+        finish(&worker, &immediate, true).await?;
+
+        let digest = claim(&worker).await?;
+        assert_eq!(digest.len(), 2);
+        assert!(
+            digest
+                .iter()
+                .all(|notice| notice.kind == "digest" && notice.recipient == "digest@example.test")
+        );
+        let mut ranks: Vec<_> = digest.iter().map(|notice| notice.rank).collect();
+        ranks.sort_unstable();
+        assert_eq!(ranks, [Some(2), Some(3)]);
+        finish(&worker, &digest, true).await?;
+        assert!(claim(&worker).await?.is_empty());
+        let outcomes: Vec<(String, i64)> = query_as(
+            "SELECT status, count(*) FROM app.notification GROUP BY status ORDER BY status",
+        )
+        .fetch_all(&worker)
+        .await?;
+        assert_eq!(outcomes, [("cancelled".into(), 1), ("sent".into(), 4)]);
+        worker.close().await;
+        migrator.close().await;
+        Ok(())
     }
 }
