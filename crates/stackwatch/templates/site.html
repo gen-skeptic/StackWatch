@@ -24,5 +24,8 @@
     <button class="button button-primary" name="action" value="check">Verify and check headers</button>
   </form>
   {% endif %}
+  {% if site.can_remove %}
+  <p><a class="button button-link" href="/sites/{{ site.id }}/remove">Remove site</a></p>
+  {% endif %}
 </section>
 {% endblock %}

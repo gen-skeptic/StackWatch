@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="remove-site-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/sites">Sites</a> / <a href="/sites/{{ site.id }}">{{ site.hostname }}</a> / <span aria-current="page">Remove</span></nav>
+  <h1 id="remove-site-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Remove site</h1>
+  <p>Remove <strong>{{ site.hostname }}</strong> from <strong>{{ site.stack_name }}</strong>? This deletes its saved scans from StackWatch. Your DNS records stay in place.</p>
+  <form class="form" method="post" action="/sites/{{ site.id }}/remove">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="actions">
+      <button class="button button-danger" type="submit" name="action" value="remove">Remove site</button>
+      <a class="button button-link" href="/sites/{{ site.id }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

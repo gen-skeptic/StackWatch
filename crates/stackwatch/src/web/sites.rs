@@ -44,6 +44,13 @@ pub(crate) fn routes(pool: PgPool, base: BaseUrl) -> Routes {
             "/sites/{id}",
             get(detail).post(request).layer(DefaultBodyLimit::max(4096)),
         )
+        .route(
+            Access::SignedIn,
+            "/sites/{id}/remove",
+            get(remove_form)
+                .post(remove)
+                .layer(DefaultBodyLimit::max(4096)),
+        )
         .with_state(SitesState { pool, base })
 }
 
@@ -55,6 +62,7 @@ struct Site {
     state: String,
     stack_name: String,
     verification_attempted: bool,
+    can_remove: bool,
 }
 
 impl Site {
@@ -116,9 +124,18 @@ struct Detail {
     can_check: bool,
 }
 
+#[derive(Template)]
+#[template(path = "site-remove.html")]
+struct Remove {
+    layout: Layout,
+    site: Site,
+    csrf: String,
+}
+
 const SELECT: &str =
     "SELECT site.id, site.hostname, site.verify_token, site.state, stack.name AS stack_name,
-            site.last_verified_check_at IS NOT NULL AS verification_attempted
+            site.last_verified_check_at IS NOT NULL AS verification_attempted,
+            app.can_edit_stack(site.stack_id) AS can_remove
  FROM app.site JOIN app.stack ON stack.id=site.stack_id";
 
 async fn begin(state: &SitesState, principal: Principal) -> Result<WebTransaction, AppError> {
@@ -246,12 +263,7 @@ async fn detail(
 ) -> Result<Response, AppError> {
     let id: Uuid = id.parse().map_err(|_| AppError::NotFound)?;
     let mut tx = begin(&state, principal).await?;
-    let site = query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE site.id=$1")))
-        .bind(id)
-        .fetch_optional(tx.connection())
-        .await
-        .map_err(|_| AppError::Internal)?
-        .ok_or(AppError::NotFound)?;
+    let site = visible_site(&mut tx, id).await?;
     let scan = query_as("SELECT grade, score, tests_passed, tests_failed, details_url, algorithm_version,
         COALESCE(algorithm_version <> lead(algorithm_version) OVER (ORDER BY scanned_at DESC,id DESC),false) AS changed_algorithm,
         pg_catalog.to_char(scanned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS scanned_at,
@@ -267,6 +279,59 @@ async fn detail(
         can_check,
         csrf: form_token(&session).await.map_err(|_| AppError::Internal)?,
     }))
+}
+
+async fn visible_site(tx: &mut WebTransaction, id: Uuid) -> Result<Site, AppError> {
+    query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE site.id=$1")))
+        .bind(id)
+        .fetch_optional(tx.connection())
+        .await
+        .map_err(|_| AppError::Internal)?
+        .ok_or(AppError::NotFound)
+}
+
+async fn remove_form(
+    State(state): State<SitesState>,
+    principal: Principal,
+    Path(id): Path<String>,
+    session: Session,
+) -> Result<Response, AppError> {
+    let id: Uuid = id.parse().map_err(|_| AppError::NotFound)?;
+    let mut tx = begin(&state, principal).await?;
+    let site = visible_site(&mut tx, id).await?;
+    if !site.can_remove {
+        return Err(AppError::Forbidden);
+    }
+    tx.commit().await.map_err(|_| AppError::Internal)?;
+    Ok(render(&Remove {
+        layout: Layout::signed_in("Remove site", "/sites"),
+        site,
+        csrf: form_token(&session).await.map_err(|_| AppError::Internal)?,
+    }))
+}
+
+async fn remove(
+    State(state): State<SitesState>,
+    principal: Principal,
+    Path(id): Path<String>,
+    ProtectedForm(form): ProtectedForm<SiteAction>,
+) -> Result<Response, AppError> {
+    let id: Uuid = id.parse().map_err(|_| AppError::NotFound)?;
+    let mut tx = begin(&state, principal).await?;
+    let site = visible_site(&mut tx, id).await?;
+    if form.action != "remove" || !site.can_remove {
+        return Err(AppError::Forbidden);
+    }
+    let result = query("DELETE FROM app.site WHERE id=$1")
+        .bind(id)
+        .execute(tx.connection())
+        .await
+        .map_err(|_| AppError::Internal)?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    tx.commit().await.map_err(|_| AppError::Internal)?;
+    Ok(Redirect::to("/sites").into_response())
 }
 
 async fn can_request(
@@ -288,7 +353,7 @@ async fn can_request(
 }
 
 #[derive(Deserialize)]
-struct Check {
+struct SiteAction {
     action: String,
 }
 
@@ -296,7 +361,7 @@ async fn request(
     State(state): State<SitesState>,
     principal: Principal,
     Path(id): Path<String>,
-    ProtectedForm(form): ProtectedForm<Check>,
+    ProtectedForm(form): ProtectedForm<SiteAction>,
 ) -> Result<Response, AppError> {
     let id: Uuid = id.parse().map_err(|_| AppError::NotFound)?;
     let mut tx = begin(&state, principal).await?;

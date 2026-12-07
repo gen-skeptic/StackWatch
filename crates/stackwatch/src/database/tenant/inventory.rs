@@ -322,6 +322,34 @@ impl WebTransaction {
         .await
     }
 
+    pub(crate) async fn stack_item_name_and_version(
+        &mut self,
+        stack: Uuid,
+        item: Uuid,
+    ) -> sqlx::Result<Option<(String, String)>> {
+        query_as(
+            "SELECT raw_name, version_spec FROM app.stack_item
+             WHERE stack_id = $1 AND id = $2 AND removed_at IS NULL",
+        )
+        .bind(stack)
+        .bind(item)
+        .fetch_optional(&mut *self.0)
+        .await
+    }
+
+    pub(crate) async fn remove_stack_item(
+        &mut self,
+        stack: &InventoryStack,
+        item: Uuid,
+    ) -> sqlx::Result<bool> {
+        self.lock_personal_inventory(stack.team()).await?;
+        query_scalar("SELECT app.remove_stack_item($1, $2)")
+            .bind(stack.stack.id)
+            .bind(item)
+            .fetch_one(&mut *self.0)
+            .await
+    }
+
     pub(crate) async fn search_catalog(&mut self, term: &str) -> sqlx::Result<Vec<CatalogMatch>> {
         query_as(
             "SELECT name, ecosystem, package_key, product_id
@@ -894,6 +922,31 @@ mod tests {
         let mut tx = WebTransaction::begin(&pool, another).await?;
         assert!(tx.inventory_stack(stack_id).await?.is_none());
         assert!(tx.stack_items(stack_id).await?.is_empty());
+        assert!(
+            !query_scalar::<_, bool>("SELECT app.remove_stack_item($1, $2)")
+                .bind(stack_id)
+                .bind(stable_id)
+                .fetch_one(&mut *tx.0)
+                .await?
+        );
+        tx.commit().await?;
+
+        let mut tx = WebTransaction::begin(&pool, owner).await?;
+        let stack = tx.inventory_stack(stack_id).await?.unwrap();
+        assert_eq!(
+            tx.stack_item_name_and_version(stack_id, stable_id).await?,
+            Some(("single".into(), "2.0.0".into()))
+        );
+        assert!(tx.remove_stack_item(&stack, stable_id).await?);
+        assert!(!tx.remove_stack_item(&stack, stable_id).await?);
+        assert!(
+            tx.stack_item_name_and_version(stack_id, stable_id)
+                .await?
+                .is_none()
+        );
+        assert_eq!(tx.stack_items(stack_id).await?.len(), 2);
+        let plan = tx.plan_import(stack_id, &replacement).await?;
+        assert_eq!((plan.added.len(), plan.removed_count()), (1, 0));
         tx.commit().await?;
         pool.close().await;
         Ok(())

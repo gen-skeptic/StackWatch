@@ -328,14 +328,17 @@ async fn run_one(
         Ok(grade) if grade.valid() => {
             use sqlx::Connection;
             let mut tx = connection.begin().await.map_err(|_| ())?;
-            query("INSERT INTO app.site_scan (site_id,algorithm_version,grade,score,tests_passed,tests_failed,details_url)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7)")
-                .bind(site.id).bind(grade.algorithm_version).bind(grade.grade).bind(grade.score)
-                .bind(grade.tests_passed).bind(grade.tests_failed).bind(grade.details_url)
-                .execute(&mut *tx).await.map_err(|_| ())?;
-            query("UPDATE app.site SET state='ready', verified_at=COALESCE(verified_at,pg_catalog.now()),
+            // Lock the site before saving history so removal can win cleanly.
+            let updated = query("UPDATE app.site SET state='ready', verified_at=COALESCE(verified_at,pg_catalog.now()),
                    last_verified_check_at=pg_catalog.now(),next_scan_at=pg_catalog.now()+interval '7 days' WHERE id=$1")
                 .bind(site.id).execute(&mut *tx).await.map_err(|_| ())?;
+            if updated.rows_affected() != 0 {
+                query("INSERT INTO app.site_scan (site_id,algorithm_version,grade,score,tests_passed,tests_failed,details_url)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7)")
+                    .bind(site.id).bind(grade.algorithm_version).bind(grade.grade).bind(grade.score)
+                    .bind(grade.tests_passed).bind(grade.tests_failed).bind(grade.details_url)
+                    .execute(&mut *tx).await.map_err(|_| ())?;
+            }
             tx.commit().await.map_err(|_| ())?;
             Ok(())
         }

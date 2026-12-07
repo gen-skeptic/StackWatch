@@ -519,7 +519,7 @@ async fn exercise_workspace(app: &HardenedRouter, cookie: &str, second_device: &
     assert_eq!(detail.status, StatusCode::OK);
     let html = String::from_utf8_lossy(&detail.body);
     assert!(html.contains("Home lab"));
-    assert_eq!(html.matches("1.2.3").count(), 1);
+    assert_eq!(html.matches("<td class=\"mono\">1.2.3</td>").count(), 1);
     exercise_manifest_imports(app, cookie, location, csrf).await;
     exercise_catalog_confirmation(app, cookie, second_device, location, csrf).await;
 }
