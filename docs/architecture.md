@@ -2,7 +2,7 @@
 
 Written 2026-12-02 for P09 step 3 (build-versus-buy, architecture and estimate) by DIO's software solutions architect, an AI agent. It builds on the ten research notes in [research/](research/), listed in the [documentation index](README.md). [04-identity.md](research/04-identity.md) is superseded and not used.
 
-**Status: draft, revision 4.** This is the last fix loop. Loop 3 passed step 5 with notes and failed step 6; the chief of staff kept the item with the architect under a design freeze. Revision 4 closes only the listed findings; the "Loop 4 change ledger" near the end lists every edit. Nothing here is built. Where this document proposes to settle a question a note left open, the note's owner updates the note after review. Where a choice belongs to Erich, it says **Erich decides** and gives options and our recommendation only. Accepting a security or privacy risk is always his call, never ours.
+**Status: approved, revision 4.** It passed the quality review (P09 step 5) and the architecture review (step 6) with notes on 2026-12-02, and Erich signed off on 2026-12-02. Later decisions are recorded in the decision tables below. The build is under way: the [README](../README.md#_-status) says which parts are built. Where this document proposes to settle a question a note left open, the note's owner updates the note after review. Where a choice belongs to Erich, it says **Erich decides** and gives options and our recommendation only. Accepting a security or privacy risk is always his call, never ours.
 
 ## >_ Summary
 
