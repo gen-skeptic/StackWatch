@@ -1,17 +1,18 @@
 <div align="center">
 
-<img src="docs/assets/readme/banner.png" alt="StackWatch: tell it what software you run, and it tells you when something becomes dangerous. Example stack with one exploited package, one package with a known vulnerability and one product at end of life, checked against CISA KEV, OSV.dev, endoflife.date and the MDN HTTP Observatory." width="100%">
+<img src="docs/assets/readme/banner.png" alt="StackWatch logo and tagline: tell it what software you run, and it tells you when something becomes dangerous. Beside it, design mockups of a stack page with ranked findings and a finding on a phone, using sample data. Data sources: CISA KEV, OSV.dev, endoflife.date and the MDN HTTP Observatory." width="100%">
 
 <br>
 
-[![Status: preview](https://img.shields.io/badge/%3E__-preview_deploying-89b4fa?style=flat-square&labelColor=1e1e2e)](#_-status)
+[![Status: guarded testing](https://img.shields.io/badge/%3E__-guarded_testing-89b4fa?style=flat-square&labelColor=1e1e2e)](#_-status)
+[![Live preview](https://img.shields.io/badge/preview-stackwatch.dautel.io-a6e3a1?style=flat-square&labelColor=1e1e2e)](https://stackwatch.dautel.io)
 [![CI](https://img.shields.io/github/actions/workflow/status/gen-skeptic/StackWatch/ci.yml?branch=main&style=flat-square&labelColor=1e1e2e&label=CI)](.github/workflows/ci.yml)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-89b4fa?style=flat-square&labelColor=1e1e2e)](rust-toolchain.toml)
 [![Attested image](https://img.shields.io/badge/image-attested_%2B_SBOM-a6e3a1?style=flat-square&labelColor=1e1e2e)](.github/workflows/release.yml)
 [![Design system](https://img.shields.io/badge/UI-Dautel_Design_System-cba6f7?style=flat-square&labelColor=1e1e2e)](#_-design)
 [![License: MIT](https://img.shields.io/badge/license-MIT-cba6f7?style=flat-square&labelColor=1e1e2e)](LICENSE)
 
-**[What it is](#_-what-stackwatch-is)** · **[How it works](#_-how-it-works)** · **[Data sources](#_-where-the-data-comes-from)** · **[Privacy](#_-sign-in-and-privacy)** · **[Status](#_-status)** · **[Security](#_-how-the-code-is-kept-safe)** · **[Develop](#_-develop)** · **[Docs](#_-documentation)**
+**[What it is](#_-what-stackwatch-is)** · **[Screens](#_-screens)** · **[How it works](#_-how-it-works)** · **[Data sources](#_-where-the-data-comes-from)** · **[Privacy](#_-sign-in-and-privacy)** · **[Status](#_-status)** · **[Security](#_-how-the-code-is-kept-safe)** · **[Develop](#_-develop)** · **[Docs](#_-documentation)**
 
 </div>
 
@@ -28,17 +29,27 @@ It's for small businesses, IT teams, homelabbers and developers who don't have a
 <td width="25%" align="center"><b>4</b><br>public, keyless data sources</td>
 <td width="25%" align="center"><b>1</b><br>binary in three roles</td>
 <td width="25%" align="center"><b>10</b><br>CI gates behind one required check</td>
-<td width="25%" align="center"><b>100</b><br>automated tests on every change</td>
+<td width="25%" align="center"><b>153</b><br>automated tests on every change</td>
 </tr>
 </table>
 
 | You get | What it does | Status |
 | --- | --- | --- |
-| **Your stack, in one place** | Add products and packages, or import a manifest or lockfile. Re-imports keep your acknowledgements. | Planned |
-| **Alerts that matter** | Ranked findings: actively exploited first, then known vulnerabilities, then end of life. Alert emails carry a count and a link, never the names of your software. | Planned |
-| **Site checks** | Grade the security headers of websites you prove you own with a DNS record. | Planned |
-| **Teams** | Share a stack with the people who look after it. Every stack belongs to a team, and the database keeps teams apart. | Database rules built; screens planned |
-| **Its own sign-in** | Sign up with Google, GitHub or Microsoft through an identity service used only by StackWatch. | Planned |
+| **Your stack, in one place** | Add software by name and version, or upload or paste a Docker Compose file, Kubernetes YAML or JSON, `package.json` or npm lockfile. Every import is previewed before it is applied. | Built, in guarded testing |
+| **Alerts that matter** | Ranked findings: malicious and actively exploited first, then known vulnerabilities, then end of life. Each finding shows its source, and you can acknowledge it. | Built, in guarded testing |
+| **Email you can trust** | Immediate or digest alerts to an address you verify. Alerts carry a count and a link, never the names of your software. | Built; needs mail delivery configured |
+| **Site checks** | Grade the security headers of websites you prove you own with a DNS record. | Built; needs operator settings |
+| **Teams** | Share a stack with invited teammates and roles. Every stack belongs to a team, and the database keeps teams apart. | Built, in guarded testing |
+| **Its own sign-in** | Sign in through an identity service used only by StackWatch, with durable sessions you can revoke. | Built, in guarded testing |
+| **An app on any device** | Install it from the browser. Dark and light themes follow your device, with WCAG 2.1 AA contrast. | Built |
+
+---
+
+## >_ Screens
+
+<img src="docs/assets/readme/screens.png" alt="Four views of StackWatch. Top left: the live preview landing page at stackwatch.dautel.io. Top right: a stack page listing items ranked by status, from malicious package and actively exploited to no known issues and partly checked. Bottom left: the stacks list in the light theme. Bottom right: a finding and the alert settings on a phone, beside the StackWatch app icon." width="100%">
+
+<sub>The landing page is the live preview. The other views are design mockups from the approved [prototype](docs/prototype/index.html), filled with sample data.</sub>
 
 ---
 
@@ -144,7 +155,7 @@ Load the roles once per test instance. SQLx creates and drops separate databases
 
 ## >_ Design
 
-The interface uses the tokens and type of the Dautel Design System: Catppuccin Mocha and Latte colors, Manrope for text and JetBrains Mono for labels and code. Every page meets WCAG 2.1 AA contrast in both themes. StackWatch carries no Dautel logo. The approved screens are in the [clickable prototype](docs/prototype/index.html) and [user flows](docs/ux-flows.md).
+The interface uses the tokens and type of the Dautel Design System: Catppuccin Mocha and Latte colors, Manrope for text and JetBrains Mono for labels and code. Every page meets WCAG 2.1 AA contrast in both themes. StackWatch has its own logo and app icon, in [docs/assets/brand](docs/assets/brand/README.md), and carries no Dautel logo. The approved screens are in the [clickable prototype](docs/prototype/index.html) and [user flows](docs/ux-flows.md).
 
 ---
 
