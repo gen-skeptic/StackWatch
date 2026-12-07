@@ -79,6 +79,18 @@ impl Layout {
         crate::assets::INSTALL_SCRIPT_FILE
     }
 
+    pub fn icon_svg(&self) -> &'static str {
+        crate::assets::ICON_SVG_FILE
+    }
+
+    pub fn icon_32(&self) -> &'static str {
+        crate::assets::ICON_32_FILE
+    }
+
+    pub fn icon_180(&self) -> &'static str {
+        crate::assets::ICON_180_FILE
+    }
+
     pub fn is_admin(&self) -> bool {
         self.nav == Nav::Admin
     }

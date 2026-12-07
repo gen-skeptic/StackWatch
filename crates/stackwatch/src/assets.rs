@@ -22,6 +22,12 @@ pub(crate) const STYLESHEET_FILE: &str = env!("STACKWATCH_STYLESHEET_FILE");
 pub(crate) const LOGOUT_SCRIPT_FILE: &str = "logout-33a2bb94451d6985.js";
 pub(crate) const INSTALL_SCRIPT_FILE: &str = "install-aaca24d3c871d06a.js";
 pub(crate) const CHAT_SCRIPT_FILE: &str = "agent-chat-380ed60c7103a4c6.js";
+pub(crate) const ICON_SVG_FILE: &str = "stackwatch-icon-025e39a377723d2d.svg";
+pub(crate) const ICON_32_FILE: &str = "stackwatch-icon-32-deb42766e908cc40.png";
+pub(crate) const ICON_180_FILE: &str = "stackwatch-icon-180-596717030134793f.png";
+// These two are also named in assets/manifest.webmanifest; a test keeps them in step.
+pub(crate) const ICON_192_FILE: &str = "stackwatch-icon-192-d8de939e0132c0aa.png";
+pub(crate) const ICON_512_FILE: &str = "stackwatch-icon-512-0d84d18e969b78f4.png";
 
 macro_rules! asset {
     ($path:expr, $source:literal, $content_type:literal) => {
@@ -54,6 +60,11 @@ static ASSETS: &[Asset] = &[
         "agent-chat.js",
         "text/javascript; charset=utf-8"
     ),
+    asset!(ICON_SVG_FILE, "stackwatch-icon.svg", "image/svg+xml"),
+    asset!(ICON_32_FILE, "stackwatch-icon-32.png", "image/png"),
+    asset!(ICON_180_FILE, "stackwatch-icon-180.png", "image/png"),
+    asset!(ICON_192_FILE, "stackwatch-icon-192.png", "image/png"),
+    asset!(ICON_512_FILE, "stackwatch-icon-512.png", "image/png"),
     asset!(
         "THIRD-PARTY-NOTICES-af6a488de1494c37.txt",
         "THIRD-PARTY-NOTICES.txt",
@@ -96,6 +107,22 @@ pub(crate) fn offline_style_paths() -> impl Iterator<Item = String> {
         "text/css; charset=utf-8" | "font/woff2" => Some(format!("/static/{}", asset.path)),
         _ => None,
     })
+}
+
+/// `GET /favicon.ico`: the 32 px PNG, for browsers that ask for it by default.
+/// The URL is not content-hashed, so it is cached for a day, not for a year.
+pub async fn favicon() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=86400"),
+            ),
+        ],
+        include_bytes!("../assets/stackwatch-icon-32.png").as_slice(),
+    )
+        .into_response()
 }
 
 /// `GET /static/{*path}`.
@@ -249,6 +276,114 @@ mod tests {
                 "{path}"
             );
             assert_eq!(public.body, asset.body, "{path}");
+        }
+    }
+
+    fn find(path: &str) -> &'static super::Asset {
+        ASSETS.iter().find(|asset| asset.path == path).unwrap()
+    }
+
+    fn png_size(bytes: &[u8]) -> (u32, u32) {
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(&bytes[12..16], b"IHDR");
+        let word = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        (word(16), word(20))
+    }
+
+    #[test]
+    fn icon_names_carry_the_hash_of_their_bytes_and_the_right_type() {
+        use sha2::{Digest, Sha256};
+        for (path, ext, content_type, size) in [
+            (super::ICON_SVG_FILE, "svg", "image/svg+xml", None),
+            (super::ICON_32_FILE, "png", "image/png", Some(32)),
+            (super::ICON_180_FILE, "png", "image/png", Some(180)),
+            (super::ICON_192_FILE, "png", "image/png", Some(192)),
+            (super::ICON_512_FILE, "png", "image/png", Some(512)),
+        ] {
+            let asset = find(path);
+            assert_eq!(asset.content_type, content_type, "{path}");
+            let digest = Sha256::digest(asset.body);
+            let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+            assert!(path.ends_with(&format!("-{hex}.{ext}")), "{path} vs {hex}");
+            if let Some(size) = size {
+                assert_eq!(png_size(asset.body), (size, size), "{path}");
+            }
+        }
+        let svg = std::str::from_utf8(find(super::ICON_SVG_FILE).body).unwrap();
+        assert!(svg.starts_with("<svg") && svg.contains("viewBox=\"0 0 112 112\""));
+    }
+
+    #[tokio::test]
+    async fn manifest_icons_resolve_to_png_icons_of_the_declared_size() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../assets/manifest.webmanifest")).unwrap();
+        let icons = manifest["icons"].as_array().unwrap();
+        assert_eq!(icons.len(), 2);
+        let serve = serve::app(public_state());
+        for icon in icons {
+            let src = icon["src"].as_str().unwrap();
+            assert!(src.starts_with("/static/"), "{src}");
+            assert_eq!(icon["purpose"], "any");
+            let reply = send(&serve, Actor::Anonymous, Method::GET, src).await;
+            assert_eq!(reply.status, StatusCode::OK, "{src}");
+            assert_eq!(reply.headers[header::CONTENT_TYPE], "image/png", "{src}");
+            assert_eq!(reply.headers[header::CACHE_CONTROL], CACHE_CONTROL, "{src}");
+            let side: u32 = icon["sizes"]
+                .as_str()
+                .unwrap()
+                .split('x')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert_eq!(png_size(&reply.body), (side, side), "{src}");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_page_links_the_icons_and_each_link_resolves() {
+        let serve = serve::app(public_state());
+        let expected = [
+            format!("/static/{}", super::ICON_SVG_FILE),
+            format!("/static/{}", super::ICON_32_FILE),
+            format!("/static/{}", super::ICON_180_FILE),
+        ];
+        for page in ["/", "/offline", "/unmatched"] {
+            let reply = send(&serve, Actor::Anonymous, Method::GET, page).await;
+            let html = std::str::from_utf8(&reply.body).unwrap();
+            assert!(
+                !html.contains("http://") && !html.contains("https://"),
+                "{page}"
+            );
+            let mut hrefs = Vec::new();
+            for tag in html.split("<link ").skip(1) {
+                let tag = &tag[..tag.find('>').unwrap()];
+                let attr = |name: &str| {
+                    tag.split(&format!(" {name}=\""))
+                        .nth(1)
+                        .or_else(|| tag.strip_prefix(&format!("{name}=\"")))
+                        .map(|rest| rest.split('"').next().unwrap().to_owned())
+                };
+                let (rel, href) = (attr("rel").unwrap(), attr("href").unwrap());
+                assert!(href.starts_with('/') && !href.starts_with("//"), "{href}");
+                if rel != "icon" && rel != "apple-touch-icon" {
+                    continue;
+                }
+                let icon = send(&serve, Actor::Anonymous, Method::GET, &href).await;
+                assert_eq!(icon.status, StatusCode::OK, "{href}");
+                if let Some(kind) = attr("type") {
+                    assert_eq!(icon.headers[header::CONTENT_TYPE], kind.as_str(), "{href}");
+                }
+                if let Some(sizes) = attr("sizes") {
+                    let side: u32 = sizes.split('x').next().unwrap().parse().unwrap();
+                    assert_eq!(png_size(&icon.body), (side, side), "{href}");
+                }
+                hrefs.push(href);
+            }
+            hrefs.sort();
+            let mut want = expected.to_vec();
+            want.sort();
+            assert_eq!(hrefs, want, "{page}");
         }
     }
 

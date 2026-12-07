@@ -83,14 +83,8 @@ fn common_routes<S: Clone + Send + Sync + 'static>(signin_available: bool) -> Ro
         .route(Access::Public, "/manifest.webmanifest", get(pwa::manifest))
         .route(Access::Public, "/sw.js", get(pwa::service_worker))
         .route(Access::Public, "/offline", get(pwa::offline))
-        .route(Access::Public, "/install-icon-192.png", get(pwa::icon_192))
-        .route(Access::Public, "/install-icon-512.png", get(pwa::icon_512))
-        // Suppress browsers' implicit icon requests until StackWatch has one.
-        .route(
-            Access::Public,
-            "/favicon.ico",
-            get(|| async { StatusCode::NO_CONTENT }),
-        )
+        // Browsers ask for this by default; the pages link the hashed icons.
+        .route(Access::Public, "/favicon.ico", get(assets::favicon))
 }
 
 async fn reject_head() -> StatusCode {
@@ -120,16 +114,19 @@ mod tests {
     use crate::web::testing::{Actor, Case, USER_A, assert_identical, run_matrix, send};
 
     #[tokio::test]
-    async fn favicon_is_204_for_now() {
-        let reply = send(
-            &app(public_state()),
-            Actor::Anonymous,
-            Method::GET,
-            "/favicon.ico",
-        )
-        .await;
-        assert_eq!(reply.status, axum::http::StatusCode::NO_CONTENT);
-        assert!(reply.body.is_empty());
+    async fn favicon_is_the_public_32px_png_for_every_actor() {
+        let router = app(public_state());
+        let anonymous = send(&router, Actor::Anonymous, Method::GET, "/favicon.ico").await;
+        assert_eq!(anonymous.status, axum::http::StatusCode::OK);
+        assert_eq!(anonymous.headers[header::CONTENT_TYPE], "image/png");
+        assert_eq!(
+            anonymous.headers[header::CACHE_CONTROL],
+            "public, max-age=86400"
+        );
+        assert_eq!(&anonymous.body[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(&anonymous.body[16..24], &[0, 0, 0, 32, 0, 0, 0, 32]);
+        let user = send(&router, Actor::User(USER_A), Method::GET, "/favicon.ico").await;
+        assert_identical(&anonymous, &user, "favicon");
     }
 
     #[tokio::test]
@@ -142,7 +139,7 @@ mod tests {
             &[
                 Case::get("/", [200; 4]),
                 Case::new(Method::HEAD, "/", [200; 4]),
-                Case::get("/favicon.ico", [204; 4]),
+                Case::get("/favicon.ico", [200; 4]),
                 Case::hidden(Method::GET, "/_skeleton"),
                 Case::hidden(Method::GET, "/agents"),
             ],
