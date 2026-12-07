@@ -39,7 +39,9 @@ pub(crate) fn configured(
 }
 
 fn wrap(routes: Routes, state: &PublicState) -> HardenedRouter {
-    let routes = routes.route(Access::Public, assets::ROUTE, get(assets::serve_asset));
+    let routes = routes
+        .route(Access::Public, assets::ROUTE, get(assets::serve_asset))
+        .route(Access::Public, "/favicon.ico", get(assets::favicon));
     harden(routes, state.edge())
 }
 
@@ -51,6 +53,23 @@ mod tests {
     use crate::roles::serve;
     use crate::roles::testing::public_state;
     use crate::web::testing::{Actor, Case, USER_A, assert_identical, run_matrix, send};
+
+    #[tokio::test]
+    async fn favicon_matches_the_public_origin_for_every_actor() {
+        let public = send(
+            &serve::app(public_state()),
+            Actor::Anonymous,
+            Method::GET,
+            "/favicon.ico",
+        )
+        .await;
+        assert_eq!(public.status, axum::http::StatusCode::OK);
+        let router = app(public_state());
+        for actor in [Actor::Anonymous, Actor::User(USER_A)] {
+            let reply = send(&router, actor, Method::GET, "/favicon.ico").await;
+            assert_identical(&reply, &public, "favicon");
+        }
+    }
 
     #[tokio::test]
     async fn admin_routes_are_hidden_from_non_admins() {

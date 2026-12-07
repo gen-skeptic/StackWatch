@@ -102,9 +102,14 @@ static ASSETS: &[Asset] = &[
     ),
 ];
 
+/// The assets the service worker precaches: the stylesheet and fonts, plus the
+/// favicon and touch icon so the offline page keeps its icon.
 pub(crate) fn offline_style_paths() -> impl Iterator<Item = String> {
     ASSETS.iter().filter_map(|asset| match asset.content_type {
         "text/css; charset=utf-8" | "font/woff2" => Some(format!("/static/{}", asset.path)),
+        _ if [ICON_SVG_FILE, ICON_32_FILE, ICON_180_FILE].contains(&asset.path) => {
+            Some(format!("/static/{}", asset.path))
+        }
         _ => None,
     })
 }
@@ -112,6 +117,10 @@ pub(crate) fn offline_style_paths() -> impl Iterator<Item = String> {
 /// `GET /favicon.ico`: the 32 px PNG, for browsers that ask for it by default.
 /// The URL is not content-hashed, so it is cached for a day, not for a year.
 pub async fn favicon() -> Response {
+    let icon = ASSETS
+        .iter()
+        .find(|asset| asset.path == ICON_32_FILE)
+        .expect("the 32 px icon is embedded");
     (
         [
             (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
@@ -120,7 +129,7 @@ pub async fn favicon() -> Response {
                 HeaderValue::from_static("public, max-age=86400"),
             ),
         ],
-        include_bytes!("../assets/stackwatch-icon-32.png").as_slice(),
+        icon.body,
     )
         .into_response()
 }
@@ -384,6 +393,22 @@ mod tests {
             let mut want = expected.to_vec();
             want.sort();
             assert_eq!(hrefs, want, "{page}");
+        }
+    }
+
+    #[test]
+    fn offline_precache_includes_the_stylesheet_first_and_the_two_page_icons() {
+        let paths: Vec<_> = super::offline_style_paths().collect();
+        assert_eq!(paths[0], format!("/static/{STYLESHEET_FILE}"));
+        for icon in [
+            super::ICON_SVG_FILE,
+            super::ICON_32_FILE,
+            super::ICON_180_FILE,
+        ] {
+            assert!(paths.contains(&format!("/static/{icon}")), "{icon}");
+        }
+        for icon in [super::ICON_192_FILE, super::ICON_512_FILE] {
+            assert!(!paths.contains(&format!("/static/{icon}")), "{icon}");
         }
     }
 
