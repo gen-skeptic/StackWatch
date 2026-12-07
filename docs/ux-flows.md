@@ -18,9 +18,12 @@ Design rules used everywhere: status by word, mark and shape (never color alone)
 
 ```mermaid
 flowchart TD
-  L["Landing"] --> SI["Sign in: one button"]
-  SI --> IDH["Identity host: Google, GitHub or Microsoft"]
-  IDH --> OB["Alert address form"]
+  L["Landing"] --> SI["Sign in or create an account"]
+  SI --> IDH["StackWatch sign-in service"]
+  IDH -->|"GitHub, Google or Microsoft"| OB["Alert address form"]
+  IDH -->|"Create an account with email"| REG["Email, password and confirmation"]
+  REG --> CHECK["Check your inbox"]
+  CHECK -->|"Verify sign-in email"| OB
   OB -->|"address entered"| SENT["Check your email"]
   OB -->|"skip"| STU["Stacks, unverified: 1 stack, 50 items, no alerts"]
   SENT -->|"link, within 24 h"| VER["Address verified"]
@@ -33,6 +36,17 @@ flowchart TD
   DONE --> CHK["Checking sources"]
   CHK --> BASE["First check finished: one summary, no per-finding alerts"]
   PRE -->|"cannot read file"| ERR["Parse error, text kept"] --> ADD
+```
+
+### Returning with email and password
+
+```mermaid
+flowchart TD
+  IDH["StackWatch sign-in service"] --> SI["Sign in with email"]
+  SI -->|"Authenticated"| RETURN["Return to StackWatch"]
+  SI -->|"Forgot password"| REQ["Request a reset link"]
+  REQ --> CHECK["Check your inbox"]
+  CHECK -->|"Valid reset link"| RESET["Choose a new password"] --> SI
 ```
 
 ### Find, understand, acknowledge
@@ -229,7 +243,9 @@ Routes are proposals for the build; the architecture names only `/login`, `/auth
 | Screen | Page | Spec |
 | --- | --- | --- |
 | Landing | [index.html](prototype/index.html) | Hero from note 08, one primary action "Sign in or create an account". How it works (3 steps), status explainer, sources with last successful sync (real times or none), what we store. No counters, no customer logos. States: signed out only. After sign-in the landing is replaced by Stacks |
-| Sign in | [sign-in.html](prototype/sign-in.html) | One button to the identity host (architecture, sign-in flow). One line on what we store. No password, no puzzle. The three provider buttons live on [the identity host](prototype/identity-host.html), which we do not build |
+| Sign in | [StackWatch entry](prototype/sign-in.html), [identity chooser](prototype/identity-host.html) | The app opens its Authentik sign-in service. The chooser offers GitHub, Google, Microsoft, email account creation and returning email sign-in |
+| Email account | [Create](prototype/identity-email-sign-up.html), [check your inbox](prototype/identity-email-check.html), [sign in](prototype/identity-email-sign-in.html) | Request email, password and confirmation at the identity host. Verify the sign-in address before granting app access. Verify the alert address separately in StackWatch |
+| Password recovery | [Request](prototype/identity-email-recover.html), [check your inbox](prototype/identity-email-recovery-check.html), [reset](prototype/identity-email-reset.html) | Show the same confirmation for any submitted address. Eligible local users receive a single-use reset link, set a new password and sign in again |
 | Alert address | [form](prototype/onboarding-email.html), [error](prototype/onboarding-email-error.html), [sent](prototype/onboarding-email-sent.html), [verified](prototype/verify-email.html), [expired](prototype/verify-email-expired.html) | `autocomplete="email"`. Link works once, 24 hours. Skip allowed with quotas (one stack, 50 items, no sites, no alerts). Expired and used links share one message |
 | Help, About our data | [help.html](prototype/help.html), [about-data.html](prototype/about-data.html) | Status table, sources with freshness windows, limits, what we store, what leaves StackWatch. Help link sits in the footer of every page (3.2.6) |
 
@@ -344,12 +360,18 @@ Each is a place where the architecture, the notes or the brief did not settle a 
 
 | Page | What it shows |
 | --- | --- |
-| [identity-host-reauth.html](prototype/identity-host-reauth.html) | Stand-in for the identity host step-up page (prompt=login) used before account deletion. |
-| [identity-host.html](prototype/identity-host.html) | Stand-in for the identity host sign-in page: three provider buttons. Not built by StackWatch. |
+| [identity-host-reauth.html](prototype/identity-host-reauth.html) | Identity host step-up before account deletion. |
+| [identity-host.html](prototype/identity-host.html) | Choose GitHub, Google, Microsoft or email and password. |
+| [identity-email-sign-up.html](prototype/identity-email-sign-up.html) | Create an email and password account. |
+| [identity-email-check.html](prototype/identity-email-check.html) | Check the sign-in inbox to finish creating an account. |
+| [identity-email-sign-in.html](prototype/identity-email-sign-in.html) | Sign in with email and password. |
+| [identity-email-recover.html](prototype/identity-email-recover.html) | Request a password reset. |
+| [identity-email-recovery-check.html](prototype/identity-email-recovery-check.html) | Confirmation after requesting a reset link. |
+| [identity-email-reset.html](prototype/identity-email-reset.html) | Set a new password and return to sign-in. |
 | [onboarding-email-error.html](prototype/onboarding-email-error.html) | Alert address entry, with a validation error and the entered value kept. |
 | [onboarding-email-sent.html](prototype/onboarding-email-sent.html) | Alert address entered; waiting for the verification link. |
 | [onboarding-email.html](prototype/onboarding-email.html) | Alert address entry. First screen after a first sign-in. |
-| [sign-in.html](prototype/sign-in.html) | Sign in. One button to the identity host; no provider buttons here. |
+| [sign-in.html](prototype/sign-in.html) | StackWatch entry with one action to open the identity host. |
 | [verify-email-expired.html](prototype/verify-email-expired.html) | Verification link opened: expired or used. Same message for both causes. |
 | [verify-email.html](prototype/verify-email.html) | Verification link opened: success. |
 

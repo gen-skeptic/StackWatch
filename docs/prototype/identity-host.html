@@ -6,27 +6,35 @@
 <meta name="color-scheme" content="dark light">
 <meta name="robots" content="noindex">
 
-<title>Sign in to StackWatch | StackWatch</title>
+<title>Sign in or create an account | StackWatch</title>
 <link rel="stylesheet" href="assets/stackwatch-prototype.css">
 <script src="assets/prototype.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
 <header class="site-header"><div class="container"><a class="brand" href="index.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a></div></header>
-<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Provider buttons are plain links. No account is created.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> This stands in for login.stackwatch.dautel.io. Links simulate sign-in and email. Sample fields are read-only.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
 <main id="main" tabindex="-1" class="container">
 
 
-<section class="stack-list">
-<div class="proto-flag"><span class="label">Stand-in page</span><p>This page is served by login.stackwatch.dautel.io and is configured in the identity service, not built in StackWatch. It is drawn here so the flow can be followed. The provider list and wording are the identity design's to settle.</p></div>
-<h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Sign in to StackWatch</span></h1>
-<p class="lead">Choose how you want to sign in.</p>
-<div class="stack-list">
-<p><a class="button" href="onboarding-email.html">Continue with Google</a></p>
-<p><a class="button" href="onboarding-email.html">Continue with GitHub</a></p>
-<p><a class="button" href="onboarding-email.html">Continue with Microsoft</a></p>
-<p class="hint">Returning user with a verified alert address? <a href="stacks.html">Skip to your stacks</a>.</p>
+<section class="stack-list" aria-labelledby="page-title">
+<h1 id="page-title" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Sign in or create an account</span></h1>
+<section class="panel stack-list" aria-labelledby="connected-accounts">
+<h2 id="connected-accounts">Use an existing account</h2>
+<div class="actions">
+<a class="button" href="onboarding-email.html">Continue with GitHub</a>
+<a class="button" href="onboarding-email.html">Continue with Google</a>
+<a class="button" href="onboarding-email.html">Continue with Microsoft</a>
 </div>
+</section>
+<section class="panel stack-list" aria-labelledby="email-password">
+<h2 id="email-password">Use email and password</h2>
+<div class="actions">
+<a class="button button-primary" href="identity-email-sign-up.html">Create an account with email</a>
+<a class="button" href="identity-email-sign-in.html">Sign in with email</a>
+</div>
+</section>
+<p class="hint">Prototype: <a href="stacks.html">Return to your stacks with a social account</a></p>
 </section>
 
 </main>

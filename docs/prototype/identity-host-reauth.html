@@ -13,20 +13,29 @@
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
 <header class="site-header"><div class="container"><a class="brand" href="index.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a></div></header>
-<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> Provider buttons are plain links. No account is created.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> This stands in for login.stackwatch.dautel.io. Links simulate confirmation. The sample field is read-only.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
 <main id="main" tabindex="-1" class="container">
 
 
 <section class="stack-list">
-<div class="proto-flag"><span class="label">Stand-in page</span><p>This page is served by login.stackwatch.dautel.io and is configured in the identity service, not built in StackWatch. It is drawn here so the flow can be followed. The provider list and wording are the identity design's to settle.</p></div>
 <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Sign in again to confirm</span></h1>
 <p class="lead">To delete your account, we need you to sign in again. This confirms it is you.</p>
 <div class="stack-list">
-<p><a class="button" href="account-delete-return.html">Continue with Google</a></p>
 <p><a class="button" href="account-delete-return.html">Continue with GitHub</a></p>
+<p><a class="button" href="account-delete-return.html">Continue with Google</a></p>
 <p><a class="button" href="account-delete-return.html">Continue with Microsoft</a></p>
-<p class="hint"><a href="account-delete-reauth-failed.html">Simulate: sign-in cancelled or failed</a></p>
 </div>
+<section class="panel stack-list" aria-labelledby="email-confirmation">
+<h2 id="email-confirmation">Confirm with your password</h2>
+<div class="form">
+<div class="field">
+<label for="confirm-password">Password</label>
+<input id="confirm-password" type="password" value="prototype-demo-sample" autocomplete="off" readonly>
+</div>
+</div>
+<div class="actions"><a class="button button-primary" href="account-delete-return.html">Confirm sign-in</a></div>
+</section>
+<p class="hint"><a href="account-delete-reauth-failed.html">Simulate cancelling or failing sign-in</a></p>
 </section>
 
 </main>

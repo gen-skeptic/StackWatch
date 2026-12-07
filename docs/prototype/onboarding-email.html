@@ -13,15 +13,15 @@
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
 <header class="site-header"><div class="container"><a class="brand" href="stacks.html"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch</a><nav class="site-nav" aria-label="Main"><ul><li><a href="stacks.html">Stack</a></li><li><a href="sites.html">Sites</a></li><li><a href="alerts.html">Alerts</a></li><li><a href="teams.html">Team</a></li><li><a href="account.html" aria-current="page">Account</a></li></ul></nav></div></header>
-<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> The form submits by GET to a static page.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
+<aside class="proto-bar" aria-label="Prototype notes"><div class="container"><p><strong>Prototype</strong> Nothing here is saved or sent.</p><p><strong>Stub</strong> The button opens a sample confirmation. The address stays on this page.</p><p>Theme: <a href="?theme=auto">Match my device</a>, <a href="?theme=mocha">Dark</a>, <a href="?theme=latte">Light</a> (needs JavaScript) | <a href="screen-map.html">Screen map</a></p></div></aside>
 <main id="main" tabindex="-1" class="container">
 
 
 <section class="stack-list">
 
 <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> <span>Where should we send alerts?</span></h1>
-<p class="lead">We use this address only to send you StackWatch alerts and one verification link. We do not use the email your sign-in provider has.</p>
-<form class="form" action="onboarding-email-sent.html" method="get"><div class="field"><label for="alert-address">Alert email address</label><p class="hint" id="alert-address-hint">We send a link to this address. It works once and expires in 24 hours.</p><input id="alert-address" name="alert-address" type="email" autocomplete="email" aria-describedby="alert-address-hint"></div><div class="actions"><button class="button button-primary" type="submit">Send the link</button><a class="button button-link" href="stacks-unverified.html">Skip for now</a></div></form>
+<p class="lead">We use this address to send you StackWatch alerts and one verification link. You choose it separately from your sign-in method.</p>
+<form class="form" action="onboarding-email-sent.html" method="get"><div class="field"><label for="alert-address">Alert email address</label><p class="hint" id="alert-address-hint">We send a link to this address. It works once and expires in 24 hours.</p><input id="alert-address" type="email" autocomplete="off" aria-describedby="alert-address-hint"></div><div class="actions"><button class="button button-primary" type="submit">Send the link</button><a class="button button-link" href="stacks-unverified.html">Skip for now</a></div></form>
 <p class="hint">If you skip, you can add one stack with up to 50 items. Alerts and sites need a verified address.</p>
 </section>
 

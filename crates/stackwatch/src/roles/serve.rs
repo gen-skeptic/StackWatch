@@ -21,7 +21,7 @@ pub fn app(state: PublicState) -> HardenedRouter {
     let routes = Routes::new()
         .route(Access::Public, "/", get(landing))
         .route(Access::Public, assets::ROUTE, get(assets::serve_asset))
-        // No icon yet (and no Dautel mark); a real one can come with SW-029.
+        // Suppress browsers' implicit icon requests until StackWatch has one.
         .route(
             Access::Public,
             "/favicon.ico",
@@ -30,11 +30,11 @@ pub fn app(state: PublicState) -> HardenedRouter {
     harden(routes, state.edge())
 }
 
-/// Preview landing page on the base layout. The product page is SW-029.
+/// The public landing page explains the service and its planned availability.
 async fn landing() -> axum::response::Response {
     crate::ui::render(
         &crate::ui::Landing {
-            layout: crate::ui::Layout::public("Preview", "/"),
+            layout: crate::ui::Layout::public("Software vulnerability monitoring", "/"),
         },
         false,
     )
@@ -70,6 +70,7 @@ mod tests {
             &router,
             &[
                 Case::get("/", [200; 4]),
+                Case::new(Method::HEAD, "/", [200; 4]),
                 Case::get("/favicon.ico", [204; 4]),
                 Case::hidden(Method::GET, "/_skeleton"),
                 Case::hidden(Method::GET, "/agents"),
@@ -94,5 +95,21 @@ mod tests {
         let reply = send(&router, Actor::Anonymous, Method::GET, "/nope").await;
         let again = send(&router, Actor::User(USER_A), Method::GET, "/other").await;
         assert_identical(&reply, &again, "404s");
+    }
+
+    #[tokio::test]
+    async fn unpublished_features_use_the_canonical_missing_page() {
+        run_matrix(
+            &app(public_state()),
+            &[
+                Case::hidden(Method::GET, "/sign-in"),
+                Case::hidden(Method::HEAD, "/sign-in"),
+                Case::hidden(Method::GET, "/login"),
+                Case::hidden(Method::HEAD, "/login"),
+                Case::hidden(Method::GET, "/stack"),
+                Case::hidden(Method::HEAD, "/stack"),
+            ],
+        )
+        .await;
     }
 }

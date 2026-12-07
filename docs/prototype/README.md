@@ -14,7 +14,7 @@ It works without JavaScript. The only script, `assets/prototype.js`, lets you pr
 
 | Path | What |
 | --- | --- |
-| `*.html` | One page per screen or state (108 pages). Header, footer, skip link and Help link are the same everywhere |
+| `*.html` | One page per screen or state. Header, footer, skip link and Help link are the same everywhere |
 | `assets/stackwatch-prototype.css` | The only stylesheet. Token names from the Dautel Design System; values are the Catppuccin Mocha and Latte palettes |
 | `assets/THIRD-PARTY-NOTICES.md` | Full Catppuccin MIT license text (copyright and permission notice) |
 | `assets/prototype.js` | Theme preview only. No storage beyond `sessionStorage`, no network |
@@ -31,7 +31,7 @@ It works without JavaScript. The only script, `assets/prototype.js`, lets you pr
 | Flow | Entry page | Pages |
 | --- | --- | --- |
 | Public | [index.html](index.html) | landing, help, about our data, screen map |
-| Sign in and alert address | [sign-in.html](sign-in.html) | sign-in, identity-host stand-ins (sign-in, step-up), alert address form (+ error, sent), verify link (success, expired) |
+| Sign in and alert address | [sign-in.html](sign-in.html) | identity chooser, email signup and verification, email sign-in and recovery, step-up, alert address form and verification |
 | Stacks and findings | [stacks.html](stacks.html) | stacks list (+ empty, unverified), new stack, stack detail (normal, first-check baseline, source down, clean, empty, checking), items list and edit, 11 finding detail pages, acknowledge (+ error, acknowledged) |
 | Add and import | [stack-add.html](stack-add.html) | search, no match, version, single-item preview, paste or upload preview (first import), re-import reconciliation, parse error, upload errors (too large, wrong type), done pages |
 | Teams and invites | [teams.html](teams.html) | teams list, personal team (empty), new team, team detail (+ revoked), change role and ownership transfer (+ last owner, non-owner errors), invite link created, accept (signed in, signed out), invalid link, remove member, leave (+ last owner), delete team, move stack, 403 viewer page |
@@ -47,7 +47,7 @@ The full page list with one line per page is in the table at the end of [ux-flow
 
 The five main paths, in prototype pages. Mermaid diagrams are in [ux-flows.md](../ux-flows.md).
 
-1. **First run.** index, sign-in, identity-host (stand-in), onboarding-email, onboarding-email-sent, verify-email, stacks-empty, stack-new, stack-add, stack-import-preview, stack-import-done, stack-detail-checking, stack-detail-baseline.
+1. **First run.** Open [the sign-in chooser](identity-host.html) from [StackWatch sign-in](sign-in.html). Continue with GitHub, Google or Microsoft, or [create an email account](identity-email-sign-up.html) and simulate opening the verification link. Both routes lead to [alert address setup](onboarding-email.html) before the first stack. Returning users can [sign in with email](identity-email-sign-in.html) or [try password recovery](identity-email-recover.html).
 2. **Fix a finding.** stack-detail, finding-detail, finding-ack, finding-detail-acknowledged. Re-import: stack-add, stack-import-reconcile, stack-reconcile-done.
 3. **Share a stack.** teams, team-personal, team-new, stack-move, team-detail, invite-created, invite-accept.
 4. **Own a site.** sites, site-add, site-verify, site-scanning, site-detail.
@@ -58,7 +58,7 @@ The five main paths, in prototype pages. Mermaid diagrams are in [ux-flows.md](.
 | Stub | Where | Real behavior |
 | --- | --- | --- |
 | Forms submit by GET to a static page | every form | The product POSTs with CSRF checks and redirects to a GET |
-| Identity host pages | `identity-host*.html` | Built in Authentik at login.stackwatch.dautel.io, not in StackWatch |
+| Identity host pages | `identity-host*.html` and `identity-email-*.html` | Authentik at login.stackwatch.dautel.io handles sign-in, verification and recovery. The prototype uses read-only sample fields and local navigation links |
 | Sample values and fake IDs | sync times, advisory IDs, tokens, names | Real data; sample times are labelled "sample value" |
 | Source links | finding pages | Go to the source record; here they go to About our data |
 | Status chip marks `[x] [!] [+] [-] [~] [?]` | status chips | Lucide icons (not vendored here), each with the word and a shape |
