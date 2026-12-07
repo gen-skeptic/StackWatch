@@ -23,6 +23,8 @@ pub(crate) const LOGOUT_SCRIPT_FILE: &str = "logout-33a2bb94451d6985.js";
 pub(crate) const INSTALL_SCRIPT_FILE: &str = "install-aaca24d3c871d06a.js";
 pub(crate) const CHAT_SCRIPT_FILE: &str = "agent-chat-380ed60c7103a4c6.js";
 pub(crate) const ICON_SVG_FILE: &str = "stackwatch-icon-025e39a377723d2d.svg";
+pub(crate) const LOGO_DARK_FILE: &str = "stackwatch-logo-c6631092d83bb21f.png";
+pub(crate) const LOGO_LIGHT_FILE: &str = "stackwatch-logo-light-8f322a544605c334.png";
 pub(crate) const ICON_32_FILE: &str = "stackwatch-icon-32-deb42766e908cc40.png";
 pub(crate) const ICON_180_FILE: &str = "stackwatch-icon-180-596717030134793f.png";
 // These two are also named in assets/manifest.webmanifest; a test keeps them in step.
@@ -61,6 +63,8 @@ static ASSETS: &[Asset] = &[
         "text/javascript; charset=utf-8"
     ),
     asset!(ICON_SVG_FILE, "stackwatch-icon.svg", "image/svg+xml"),
+    asset!(LOGO_DARK_FILE, "stackwatch-logo.png", "image/png"),
+    asset!(LOGO_LIGHT_FILE, "stackwatch-logo-light.png", "image/png"),
     asset!(ICON_32_FILE, "stackwatch-icon-32.png", "image/png"),
     asset!(ICON_180_FILE, "stackwatch-icon-180.png", "image/png"),
     asset!(ICON_192_FILE, "stackwatch-icon-192.png", "image/png"),
@@ -300,14 +304,21 @@ mod tests {
     }
 
     #[test]
-    fn icon_names_carry_the_hash_of_their_bytes_and_the_right_type() {
+    fn brand_images_have_content_hashed_names_and_the_expected_dimensions() {
         use sha2::{Digest, Sha256};
         for (path, ext, content_type, size) in [
             (super::ICON_SVG_FILE, "svg", "image/svg+xml", None),
-            (super::ICON_32_FILE, "png", "image/png", Some(32)),
-            (super::ICON_180_FILE, "png", "image/png", Some(180)),
-            (super::ICON_192_FILE, "png", "image/png", Some(192)),
-            (super::ICON_512_FILE, "png", "image/png", Some(512)),
+            (super::ICON_32_FILE, "png", "image/png", Some((32, 32))),
+            (super::ICON_180_FILE, "png", "image/png", Some((180, 180))),
+            (super::ICON_192_FILE, "png", "image/png", Some((192, 192))),
+            (super::ICON_512_FILE, "png", "image/png", Some((512, 512))),
+            (super::LOGO_DARK_FILE, "png", "image/png", Some((1168, 272))),
+            (
+                super::LOGO_LIGHT_FILE,
+                "png",
+                "image/png",
+                Some((1168, 272)),
+            ),
         ] {
             let asset = find(path);
             assert_eq!(asset.content_type, content_type, "{path}");
@@ -315,7 +326,7 @@ mod tests {
             let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
             assert!(path.ends_with(&format!("-{hex}.{ext}")), "{path} vs {hex}");
             if let Some(size) = size {
-                assert_eq!(png_size(asset.body), (size, size), "{path}");
+                assert_eq!(png_size(asset.body), size, "{path}");
             }
         }
         let svg = std::str::from_utf8(find(super::ICON_SVG_FILE).body).unwrap();
@@ -360,6 +371,13 @@ mod tests {
         for page in ["/", "/offline", "/unmatched"] {
             let reply = send(&serve, Actor::Anonymous, Method::GET, page).await;
             let html = std::str::from_utf8(&reply.body).unwrap();
+            assert!(
+                html.contains(&format!(
+                    r#"<img class="brand-mark" src="/static/{}""#,
+                    super::ICON_SVG_FILE
+                )),
+                "{page} should show the StackWatch mark"
+            );
             assert!(
                 !html.contains("http://") && !html.contains("https://"),
                 "{page}"

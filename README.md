@@ -37,7 +37,7 @@ It's for small businesses, IT teams, homelabbers and developers who don't have a
 | --- | --- | --- |
 | **Your stack, in one place** | Add software by name and version, or upload or paste a Docker Compose file, Kubernetes YAML or JSON, `package.json` or npm lockfile. Every import is previewed before it is applied. | Built, in guarded testing |
 | **Alerts that matter** | Ranked findings: malicious and actively exploited first, then known vulnerabilities, then end of life. Each finding shows its source, and you can acknowledge it. | Built, in guarded testing |
-| **Email you can trust** | Immediate or digest alerts to an address you verify. Alerts carry a count and a link, never the names of your software. | Built; needs mail delivery configured |
+| **Alert email** | Immediate or digest alerts to an address you verify. Alerts carry a count and a link, never the names of your software. | Verification email tested in production |
 | **Site checks** | Grade the security headers of websites you prove you own with a DNS record. | Built; needs operator settings |
 | **Teams** | Share a stack with invited teammates and roles. Every stack belongs to a team, and the database keeps teams apart. | Built, in guarded testing |
 | **Its own sign-in** | Sign in through an identity service used only by StackWatch, with durable sessions you can revoke. | Built, in guarded testing |
@@ -49,7 +49,7 @@ It's for small businesses, IT teams, homelabbers and developers who don't have a
 
 <img src="docs/assets/readme/screens.png" alt="Four views of StackWatch. Top left: the live preview landing page at stackwatch.dautel.io. Top right: a stack page listing items ranked by status, from malicious package and actively exploited to no known issues and partly checked. Bottom left: the stacks list in the light theme. Bottom right: a finding and the alert settings on a phone, beside the StackWatch app icon." width="100%">
 
-<sub>The landing page is the live preview, which still runs an earlier build with sign-in and personal inventory. The other views are design mockups from the approved [prototype](docs/prototype/index.html), filled with sample data. The features in the table above are on `main` and not yet deployed.</sub>
+<sub>The landing screenshot is from an earlier build. The other views are design mockups from the approved [prototype](docs/prototype/index.html), filled with sample data.</sub>
 
 ---
 
@@ -57,7 +57,7 @@ It's for small businesses, IT teams, homelabbers and developers who don't have a
 
 <img src="docs/assets/readme/architecture.png" alt="Diagram: people and the admin reach StackWatch through Pangolin on the VPS edge. In the homelab k3s cluster, in isolated namespaces, the web, agents and worker roles of one binary talk to PostgreSQL with row-level security per team; Authentik handles StackWatch-only sign-in; the worker reads the public data sources; backups are encrypted before they leave." width="100%">
 
-This is the approved design. [Status](#_-status) says which parts are built. Where the Authentik instance runs is still to be decided.
+This is the approved design. The dedicated Authentik instance runs alongside StackWatch in its own namespace. [Status](#_-status) shows which features are active.
 
 1. **One binary, three roles.** `web` (the `serve` command) serves the public pages, `worker` ingests the data sources, matches them and sends alerts, and `agents` serves the admin Agents page on its own host. Each role has its own database login and its own secrets.
 2. **Matching happens locally.** StackWatch downloads the public data in bulk and matches it against your stack on its own servers. Your package list is never sent to the data sources.
@@ -81,7 +81,7 @@ StackWatch reads public, keyless sources and matches them against your stack.
 
 ## >_ Sign-in and privacy
 
-These commitments are in the approved design ([architecture](docs/architecture.md)). The application parts are built on `main`; the backup and identity-service parts are set up at deployment. The live preview runs an earlier build.
+These commitments are in the approved design ([architecture](docs/architecture.md)). The identity service and backup configuration are managed at deployment.
 
 - **A sign-in service of its own.** StackWatch uses a dedicated Authentik instance only for its public accounts, kept separate from every other service. Sign-up options are GitHub, Google, Microsoft and email with password.
 - **Your stack stays with StackWatch.** Matching is local, alert emails name no software, and backups are encrypted before they leave, with a key the operator holds.
@@ -94,7 +94,7 @@ The full list of what leaves StackWatch, and why, is in the architecture's "What
 
 ## >_ Status
 
-**The v1 application is on `main` and in guarded testing; the live preview at [stackwatch.dautel.io](https://stackwatch.dautel.io) still runs an earlier build with sign-in and personal inventory.** On `main`, the application supports personal and shared inventory, imports, vulnerability and end-of-life findings, and notification preferences. Feed polling, mail delivery, site checks and the separate Agents console require their operator settings.
+**StackWatch v1 runs at [stackwatch.dautel.io](https://stackwatch.dautel.io) with guarded access.** Production supports sign-in, inventory and imports, teams, and alert-address verification. Live feed polling, site grading, and the separate Agents console require operator configuration.
 
 **Application capabilities:**
 
