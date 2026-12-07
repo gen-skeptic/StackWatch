@@ -49,7 +49,7 @@ It's for small businesses, IT teams, homelabbers and developers who don't have a
 
 <img src="docs/assets/readme/screens.png" alt="Four views of StackWatch. Top left: the live preview landing page at stackwatch.dautel.io. Top right: a stack page listing items ranked by status, from malicious package and actively exploited to no known issues and partly checked. Bottom left: the stacks list in the light theme. Bottom right: a finding and the alert settings on a phone, beside the StackWatch app icon." width="100%">
 
-<sub>The landing page is the live preview. The other views are design mockups from the approved [prototype](docs/prototype/index.html), filled with sample data.</sub>
+<sub>The landing page is the live preview, which still runs an earlier build with sign-in and personal inventory. The other views are design mockups from the approved [prototype](docs/prototype/index.html), filled with sample data. The features in the table above are on `main` and not yet deployed.</sub>
 
 ---
 
@@ -81,11 +81,11 @@ StackWatch reads public, keyless sources and matches them against your stack.
 
 ## >_ Sign-in and privacy
 
-These commitments guide StackWatch's implementation and deployment. [Architecture](docs/architecture.md)
+These commitments are built into the application on `main` ([architecture](docs/architecture.md)); the live preview runs an earlier build.
 
-- **A sign-in service of its own.** StackWatch will have a dedicated Authentik instance used only for its public accounts, kept separate from every other service. People will sign up with Google, GitHub or Microsoft Entra ID.
-- **Your stack stays with StackWatch.** Matching is local, alert emails will name no software, and backups are encrypted before they leave, with a key the operator holds.
-- **Delete means delete.** Deleting an account will remove its data at once, end every session and hand off to the identity service to close the sign-in record too.
+- **A sign-in service of its own.** StackWatch uses a dedicated Authentik instance only for its public accounts, kept separate from every other service. Sign-up options are GitHub, Google, Microsoft and email with password.
+- **Your stack stays with StackWatch.** Matching is local, alert emails name no software, and backups are encrypted before they leave, with a key the operator holds.
+- **Delete means delete.** Deleting an account removes its data at once, ends every session and hands off to the identity service to close the sign-in record too.
 - **Nothing third-party in the page.** Fonts, styles and scripts are served by StackWatch itself, under a strict content security policy.
 
 The full list of what leaves StackWatch, and why, is in the architecture's "What leaves StackWatch" section.
@@ -94,7 +94,7 @@ The full list of what leaves StackWatch, and why, is in the architecture's "What
 
 ## >_ Status
 
-**StackWatch is in guarded testing.** The application supports personal and shared inventory, imports, vulnerability and end-of-life findings, and notification preferences. Feed polling, mail delivery, site checks and the separate Agents console require their operator settings.
+**The v1 application is on `main` and in guarded testing; the live preview at [stackwatch.dautel.io](https://stackwatch.dautel.io) still runs an earlier build with sign-in and personal inventory.** On `main`, the application supports personal and shared inventory, imports, vulnerability and end-of-life findings, and notification preferences. Feed polling, mail delivery, site checks and the separate Agents console require their operator settings.
 
 **Application capabilities:**
 
