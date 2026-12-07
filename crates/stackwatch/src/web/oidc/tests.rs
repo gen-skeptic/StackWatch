@@ -387,7 +387,7 @@ fn hidden_input<'a>(reply: &'a Reply, name: &str) -> &'a str {
         .0
 }
 
-async fn exercise_workspace(app: &HardenedRouter, cookie: &str) {
+async fn exercise_workspace(app: &HardenedRouter, cookie: &str, second_device: &str) {
     let stacks = browser_request(app, Method::GET, "/stack", Some(cookie)).await;
     assert_eq!(stacks.status, StatusCode::OK);
     assert_eq!(stacks.headers[header::CACHE_CONTROL], "no-store");
@@ -521,6 +521,7 @@ async fn exercise_workspace(app: &HardenedRouter, cookie: &str) {
     assert!(html.contains("Home lab"));
     assert_eq!(html.matches("1.2.3").count(), 1);
     exercise_manifest_imports(app, cookie, location, csrf).await;
+    exercise_catalog_confirmation(app, cookie, second_device, location, csrf).await;
 }
 
 async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &str, csrf: &str) {
@@ -559,28 +560,74 @@ async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &s
             assert!(html.contains(image));
             assert!(!String::from_utf8_lossy(&before.body).contains(image));
         }
-        let payload = hidden_input(&preview, "payload")
-            .replace("&#34;", "\"")
-            .replace("&quot;", "\"");
-        let submitted = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("csrf", csrf)
-            .append_pair("confirmation", hidden_input(&preview, "confirmation"))
-            .append_pair("payload", &payload)
-            .finish();
-        let response = workspace_form(
+        confirm_inventory_preview(
             app,
-            &format!("{stack}/import/apply"),
             cookie,
-            FIXTURE_URL,
-            submitted,
+            &format!("{stack}/import/apply"),
+            csrf,
+            &preview,
         )
         .await;
-        assert_eq!(response.status, StatusCode::SEE_OTHER);
         let after = browser_request(app, Method::GET, stack, Some(cookie)).await;
         for image in expected {
             assert!(String::from_utf8_lossy(&after.body).contains(image));
         }
     }
+}
+
+async fn exercise_catalog_confirmation(
+    app: &HardenedRouter,
+    cookie: &str,
+    second_device: &str,
+    stack: &str,
+    csrf: &str,
+) {
+    let preview = workspace_form(
+        app,
+        &format!("{stack}/catalog/preview"),
+        cookie,
+        FIXTURE_URL,
+        format!("csrf={csrf}&ecosystem=npm&package=fixture-catalog&product=&version=3.5.0"),
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&preview.body).contains("3.5.0"));
+    let path = format!("{stack}/catalog/apply");
+    let other_form = browser_request(app, Method::GET, "/account", Some(second_device)).await;
+    let other_csrf = hidden_input(&other_form, "csrf");
+    let token = hidden_input(&preview, "confirmation");
+    let rejected = workspace_form(
+        app,
+        &path,
+        second_device,
+        FIXTURE_URL,
+        format!("csrf={other_csrf}&confirmation={token}"),
+    )
+    .await;
+    assert_eq!(rejected.status, StatusCode::CONFLICT);
+    confirm_inventory_preview(app, cookie, &path, csrf, &preview).await;
+    let after = browser_request(app, Method::GET, stack, Some(cookie)).await;
+    assert!(String::from_utf8_lossy(&after.body).contains("3.5.0"));
+}
+
+async fn confirm_inventory_preview(
+    app: &HardenedRouter,
+    cookie: &str,
+    path: &str,
+    csrf: &str,
+    preview: &Reply,
+) {
+    assert!(!String::from_utf8_lossy(&preview.body).contains("name=\"payload\""));
+    let wrong = format!("csrf={csrf}&confirmation=invalid");
+    let rejected = workspace_form(app, path, cookie, FIXTURE_URL, wrong).await;
+    assert_eq!(rejected.status, StatusCode::CONFLICT);
+
+    let token = hidden_input(preview, "confirmation");
+    let submitted = format!("csrf={csrf}&confirmation={token}");
+    let response = workspace_form(app, path, cookie, FIXTURE_URL, submitted.clone()).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    let replay = workspace_form(app, path, cookie, FIXTURE_URL, submitted).await;
+    assert_eq!(replay.status, StatusCode::CONFLICT);
 }
 
 async fn exercise_account(app: &HardenedRouter, cookie: &str, admin: &PgPool) -> sqlx::Result<()> {
@@ -678,7 +725,7 @@ async fn exercise_account(app: &HardenedRouter, cookie: &str, admin: &PgPool) ->
         .iter()
         .map(|item| item["version_spec"].as_str().unwrap())
         .collect();
-    assert_eq!(versions, ["1.2.3", "1.26", "17", "7.4"].into());
+    assert_eq!(versions, ["1.2.3", "1.26", "17", "3.5.0", "7.4"].into());
     assert_eq!(json["sites"], json!([]));
     Ok(())
 }
@@ -815,6 +862,8 @@ async fn exercise_session_cleanup(
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -> sqlx::Result<()> {
     let database = web_pool(&pool).await?;
+    sqlx::query("INSERT INTO catalog.package (ecosystem, package_key, name) VALUES ('npm', 'fixture-catalog', 'Fixture catalog entry')")
+        .execute(&pool).await?;
     let provider = fixture_provider().await;
     let client = Oidc::new(
         &Issuer::parse(&provider.issuer).unwrap(),
@@ -877,7 +926,8 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             .unwrap()
             .contains("You’re signed in")
     );
-    exercise_workspace(&app, &active).await;
+    let second_device = fixture_sign_in(&app, &provider).await;
+    exercise_workspace(&app, &active, &second_device).await;
     exercise_account(&app, &active, &pool).await?;
     let active = exercise_step_up(&app, &active, &provider).await;
 

@@ -124,8 +124,29 @@ async fn session_rotation_lifetimes_and_revocation_keep_ownership_in_step(admin:
         .unwrap();
     store.save(&stale_expiring).await.unwrap();
     assert!(store.load(&expiring_id).await.unwrap().is_none());
+    let stack: Uuid = query_scalar(
+        "INSERT INTO app.stack (team_id, name)
+         SELECT id, 'Preview fixture' FROM app.team WHERE personal_owner_id = $1 RETURNING id",
+    )
+    .bind(user.0)
+    .fetch_one(&migrator)
+    .await
+    .unwrap();
+    query(
+        "INSERT INTO sessions.inventory_preview (session_id, kind, stack_id, token_hash, snapshot, payload, expires_at)
+         VALUES ($1,'import',$3,sha256('fixture'),sha256('plan'),'{}',now() + interval '10 minutes'),
+                ($2,'import',$3,sha256('fixture'),sha256('plan'),'{}',now() - interval '1 minute')",
+    ).bind(digest(&expiring_id)).bind(digest(&new_id)).bind(stack).execute(&migrator).await.unwrap();
     store.delete_expired().await.unwrap();
     assert_eq!(row_counts(&web).await, (1, 1));
+    let previews: i64 = query_scalar("SELECT count(*) FROM sessions.inventory_preview")
+        .fetch_one(&migrator)
+        .await
+        .unwrap();
+    assert_eq!(
+        previews, 0,
+        "session revocation and preview expiry both purge stored previews"
+    );
 
     query(
         "UPDATE sessions.session_owner

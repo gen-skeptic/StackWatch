@@ -25,9 +25,9 @@ App sign-out revokes the session and clears browser cache and storage. The sign-
 
 The web process allows eight sign-in starts per client address and 60 per replica in a rolling minute. Requests above either limit receive HTTP 429 with `Retry-After`. Verify the proxy chain before exposing sign-in so the trusted proxy rules attribute each request to its client. Requests without a known address share a single limit.
 
-With sign-in enabled, the web role purges expired sessions on startup and every 24 hours. A temporary failure records the `session_cleanup_failed` event without database details and retries after five minutes.
+With sign-in enabled, the web role purges expired sessions and inventory previews on startup and every 24 hours. Preview confirmations expire after ten minutes. A temporary cleanup failure records the `session_cleanup_failed` event without database details and retries after five minutes.
 
-Signed-in users land on `/stack`. Until the alert address is verified, the workspace allows one new stack and 50 saved versions. The Web role uses a separate confirmation form to apply parsed inventory. Supported uploads and pasted input include Docker Compose, Kubernetes workload manifests, npm manifests, and npm lockfiles. The import preview carries parsed inventory and reconciliation details. Existing manually added entries are retained. Simple workspace forms have a 4 KiB limit and a five-second transfer deadline. A rolling minute allows 120 write attempts per account, 240 per validated address and 600 per Web replica. Requests with no validated address share a limit.
+Signed-in users land on `/stack`. Until the alert address is verified, the workspace allows one new stack and 50 saved versions. The Web role stores parsed previews in PostgreSQL and applies them using a one-time confirmation token tied to the current session and stack. Supported uploads and pasted input include Docker Compose, Kubernetes workload manifests, npm manifests, and npm lockfiles. The import preview displays the reconciliation details. Existing manually added entries are retained. Simple workspace forms have a 4 KiB limit and a five-second transfer deadline. A rolling minute allows 120 write attempts per account, 240 per validated address and 600 per Web replica. Requests with no validated address share a limit.
 
 ## >_ Worker integrations
 

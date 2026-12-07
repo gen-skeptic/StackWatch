@@ -2,15 +2,17 @@
 
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, RawQuery, Request};
 use axum::http::header;
+use sqlx::{query, query_as, types::Json};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use url::form_urlencoded;
 
 use super::parsed_inventory::{self, ImportKind, PASTE_MAX, UPLOAD_MAX};
 use super::*;
 use crate::database::tenant::inventory::{ApplyImport, CatalogMatch, ImportInput, ImportPlan};
+use crate::web::session;
 
-const IMPORT_PREVIEW: &str = "stackwatch_import_preview";
-const CATALOG_PREVIEW: &str = "stackwatch_catalog_preview";
+const IMPORT_PREVIEW: &str = "import";
+const CATALOG_PREVIEW: &str = "catalog";
 const INPUT_LIMIT: usize = UPLOAD_MAX + 64 * 1024;
 const PARSE_DEADLINE: Duration = Duration::from_secs(4);
 static IMPORT_PARSES: Semaphore = Semaphore::const_new(3);
@@ -26,7 +28,7 @@ pub(super) fn routes(routes: Routes<WorkspaceState>) -> Routes<WorkspaceState> {
         .route(
             Access::SignedIn,
             "/stack/{id}/import/apply",
-            post(import_apply).layer(DefaultBodyLimit::max(INPUT_LIMIT)),
+            post(import_apply).layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
         )
         .route(Access::SignedIn, "/stack/{id}/catalog", get(catalog))
         .route(
@@ -228,7 +230,6 @@ struct ImportReview {
     ranges: usize,
     csrf: String,
     confirmation: String,
-    payload: String,
 }
 
 async fn import_preview(
@@ -286,18 +287,18 @@ async fn import_preview(
         db(tx.attach_docker_products(&mut input.items).await)?;
     }
     let plan = db(tx.plan_import(stack.stack.id, &input).await)?;
-    db(tx.commit().await)?;
-    let payload = encode(&input)?;
-    let snapshot = Sha256::digest(encode(&plan)?.as_bytes()).into();
+    let snapshot = plan_digest(&plan)?;
     let confirmation = save_pending(
+        &mut tx,
         &state,
         &session,
         IMPORT_PREVIEW,
         stack.stack.id,
-        &payload,
-        snapshot,
+        &input,
+        &snapshot,
     )
     .await?;
+    db(tx.commit().await)?;
     Ok(render(&ImportReview {
         layout: layout("Preview import"),
         stack: stack.stack,
@@ -311,75 +312,101 @@ async fn import_preview(
         plan,
         csrf,
         confirmation,
-        payload,
     }))
 }
 
 #[derive(Deserialize)]
 struct ConfirmInput {
     confirmation: String,
-    payload: String,
 }
 
-#[derive(Serialize, Deserialize)]
-struct PendingWrite {
-    stack: String,
-    token: String,
-    payload: [u8; 32],
-    snapshot: [u8; 32],
-    expires_at: i64,
+#[derive(sqlx::FromRow)]
+struct PendingWrite<T> {
+    payload: Json<T>,
+    snapshot: Vec<u8>,
 }
 
-fn encode<T: Serialize>(value: &T) -> Result<String, AppError> {
-    serde_json::to_string(value).map_err(|_| AppError::Internal)
+fn plan_digest(plan: &ImportPlan) -> Result<[u8; 32], AppError> {
+    let encoded = serde_json::to_vec(plan).map_err(|_| AppError::Internal)?;
+    Ok(Sha256::digest(&encoded).into())
 }
 
-async fn save_pending(
+fn session_key(session: &Session) -> Result<Vec<u8>, AppError> {
+    let id = session.id().ok_or(AppError::NotFound)?;
+    Ok(session::digest(&id))
+}
+
+async fn save_pending<T: Serialize>(
+    tx: &mut WebTransaction,
     state: &WorkspaceState,
     session: &Session,
-    key: &str,
+    kind: &str,
     stack: Uuid,
-    payload: &str,
-    snapshot: [u8; 32],
+    payload: &T,
+    snapshot: &[u8; 32],
 ) -> Result<String, AppError> {
     let token = Id::default().to_string();
-    let pending = PendingWrite {
-        stack: stack.to_string(),
-        token: token.clone(),
-        payload: Sha256::digest(payload.as_bytes()).into(),
-        snapshot,
-        expires_at: state.clock.now().unix_timestamp() + PREVIEW_LIFETIME_SECONDS,
-    };
-    session
-        .insert(key, pending)
-        .await
-        .map_err(|_| AppError::Internal)?;
+    let expires = state.clock.now() + time::Duration::seconds(PREVIEW_LIFETIME_SECONDS);
+    db(query(
+        "INSERT INTO sessions.inventory_preview (session_id, kind, stack_id, token_hash, snapshot, payload, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (session_id, kind) DO UPDATE
+             SET stack_id = EXCLUDED.stack_id, token_hash = EXCLUDED.token_hash,
+                 snapshot = EXCLUDED.snapshot, payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at",
+    )
+    .bind(session_key(session)?)
+    .bind(kind)
+    .bind(stack)
+    .bind(Sha256::digest(token.as_bytes()).as_slice())
+    .bind(snapshot.as_slice())
+    .bind(Json(payload))
+    .bind(expires)
+    .execute(tx.connection())
+    .await)?;
     Ok(token)
 }
 
-async fn pending(
+async fn pending<T: DeserializeOwned + Send + Unpin + 'static>(
+    tx: &mut WebTransaction,
     state: &WorkspaceState,
     session: &Session,
-    key: &str,
+    kind: &str,
     stack: Uuid,
-    fields: &ConfirmInput,
-) -> Result<Option<PendingWrite>, AppError> {
-    let pending = session
-        .get::<PendingWrite>(key)
-        .await
-        .map_err(|_| AppError::Internal)?;
-    let payload: [u8; 32] = Sha256::digest(fields.payload.as_bytes()).into();
-    Ok(pending.filter(|pending| {
-        pending.stack == stack.to_string()
-            && pending.expires_at > state.clock.now().unix_timestamp()
-            && bool::from(
-                pending
-                    .token
-                    .as_bytes()
-                    .ct_eq(fields.confirmation.as_bytes()),
-            )
-            && bool::from(pending.payload.ct_eq(&payload))
-    }))
+    hash: &[u8; 32],
+) -> Result<Option<PendingWrite<T>>, AppError> {
+    db(query_as(
+        "SELECT payload, snapshot FROM sessions.inventory_preview
+         WHERE session_id = $1 AND kind = $2 AND stack_id = $3 AND token_hash = $4
+           AND expires_at > $5
+         FOR UPDATE",
+    )
+    .bind(session_key(session)?)
+    .bind(kind)
+    .bind(stack)
+    .bind(hash.as_slice())
+    .bind(state.clock.now())
+    .fetch_optional(tx.connection())
+    .await)
+}
+
+fn confirmation_hash(fields: &ConfirmInput) -> Option<[u8; 32]> {
+    fields.confirmation.parse::<Id>().ok()?;
+    Some(Sha256::digest(fields.confirmation.as_bytes()).into())
+}
+
+async fn consume_pending(
+    tx: &mut WebTransaction,
+    session: &Session,
+    kind: &str,
+) -> Result<(), AppError> {
+    db(
+        query("DELETE FROM sessions.inventory_preview WHERE session_id = $1 AND kind = $2")
+            .bind(session_key(session)?)
+            .bind(kind)
+            .execute(tx.connection())
+            .await,
+    )?;
+    Ok(())
 }
 
 fn stale_preview() -> Response {
@@ -403,33 +430,39 @@ async fn import_apply(
     WorkspaceForm { fields, csrf }: WorkspaceForm<ConfirmInput>,
 ) -> Result<Response, AppError> {
     let (mut tx, stack) = editable_stack(&state, principal, &id).await?;
-    let Some(preview) = pending(&state, &session, IMPORT_PREVIEW, stack.stack.id, &fields).await?
+    let Some(confirmation) = confirmation_hash(&fields) else {
+        return Ok(stale_preview());
+    };
+    let Some(preview) = pending::<ImportInput>(
+        &mut tx,
+        &state,
+        &session,
+        IMPORT_PREVIEW,
+        stack.stack.id,
+        &confirmation,
+    )
+    .await?
     else {
         return Ok(stale_preview());
     };
-    let input: ImportInput =
-        serde_json::from_str(&fields.payload).map_err(|_| AppError::Internal)?;
+    let Json(input) = preview.payload;
     let user = principal.user_id().ok_or(AppError::NotFound)?;
     db(tx.import_lock(user, stack.team()).await)?;
     let plan = db(tx.plan_import(stack.stack.id, &input).await)?;
-    let snapshot: [u8; 32] = Sha256::digest(encode(&plan)?.as_bytes()).into();
-    if !bool::from(preview.snapshot.ct_eq(&snapshot)) {
+    let snapshot = plan_digest(&plan)?;
+    if !bool::from(preview.snapshot.as_slice().ct_eq(&snapshot)) {
         return Ok(stale_preview());
     }
-    let confirmation = Sha256::digest(preview.token.as_bytes()).into();
     let outcome = db(tx
         .apply_import(&stack, user, &input, plan, &confirmation)
         .await)?;
+    if matches!(outcome, ApplyImport::Saved) {
+        consume_pending(&mut tx, &session, IMPORT_PREVIEW).await?;
+    }
     db(tx.commit().await)?;
     match outcome {
         ApplyImport::Stale => Ok(stale_preview()),
-        ApplyImport::Saved => {
-            session
-                .remove::<PendingWrite>(IMPORT_PREVIEW)
-                .await
-                .map_err(|_| AppError::Internal)?;
-            Ok(Redirect::to(&stack_path(&stack.stack)).into_response())
-        }
+        ApplyImport::Saved => Ok(Redirect::to(&stack_path(&stack.stack)).into_response()),
         ApplyImport::Limit => Ok(form_error(
             StatusCode::CONFLICT,
             &ImportPage {
@@ -622,7 +655,6 @@ struct CatalogPreviewPage {
     item: ParsedItem,
     csrf: String,
     confirmation: String,
-    payload: String,
 }
 
 async fn catalog_preview(
@@ -634,7 +666,6 @@ async fn catalog_preview(
 ) -> Result<Response, AppError> {
     let (mut tx, stack) = editable_stack(&state, principal, &id).await?;
     let choice = catalog_lookup(&mut tx, &fields).await?;
-    db(tx.commit().await)?;
     let version = fields.version.trim();
     let item = match catalog_item(&choice, version) {
         Some(item) => item,
@@ -652,23 +683,23 @@ async fn catalog_preview(
             ));
         }
     };
-    let payload = encode(&item)?;
     let confirmation = save_pending(
+        &mut tx,
         &state,
         &session,
         CATALOG_PREVIEW,
         stack.stack.id,
-        &payload,
-        [0; 32],
+        &item,
+        &[0; 32],
     )
     .await?;
+    db(tx.commit().await)?;
     Ok(render(&CatalogPreviewPage {
         layout: layout("Preview software"),
         stack: stack.stack,
         item,
         csrf,
         confirmation,
-        payload,
     }))
 }
 
@@ -680,19 +711,25 @@ async fn catalog_apply(
     WorkspaceForm { fields, .. }: WorkspaceForm<ConfirmInput>,
 ) -> Result<Response, AppError> {
     let (mut tx, stack) = editable_stack(&state, principal, &id).await?;
-    if pending(&state, &session, CATALOG_PREVIEW, stack.stack.id, &fields)
-        .await?
-        .is_none()
-    {
+    let Some(confirmation) = confirmation_hash(&fields) else {
         return Ok(stale_preview());
-    }
-    let item = serde_json::from_str(&fields.payload).map_err(|_| AppError::Internal)?;
+    };
+    let Some(preview) = pending::<ParsedItem>(
+        &mut tx,
+        &state,
+        &session,
+        CATALOG_PREVIEW,
+        stack.stack.id,
+        &confirmation,
+    )
+    .await?
+    else {
+        return Ok(stale_preview());
+    };
+    let Json(item) = preview.payload;
     let result = db(tx.add_typed_stack_item(&stack, &item).await)?;
+    consume_pending(&mut tx, &session, CATALOG_PREVIEW).await?;
     db(tx.commit().await)?;
-    session
-        .remove::<PendingWrite>(CATALOG_PREVIEW)
-        .await
-        .map_err(|_| AppError::Internal)?;
     match result {
         WorkspaceWrite::Saved(()) => Ok(Redirect::to(&stack_path(&stack.stack)).into_response()),
         WorkspaceWrite::LimitReached => {

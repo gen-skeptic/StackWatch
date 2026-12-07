@@ -198,7 +198,7 @@ pub async fn sign_out(session: &Session) -> Result<HeaderValue, SessionError> {
     )))
 }
 
-fn digest(id: &Id) -> Vec<u8> {
+pub(super) fn digest(id: &Id) -> Vec<u8> {
     Sha256::digest(id.to_string().as_bytes()).to_vec()
 }
 
@@ -324,6 +324,10 @@ impl ExpiredDeletion for WebSessionStore {
         .execute(&self.0)
         .await
         .map_err(database_error)?;
+        query("SELECT sessions.purge_inventory_previews()")
+            .execute(&self.0)
+            .await
+            .map_err(database_error)?;
         Ok(())
     }
 }
