@@ -11,7 +11,7 @@ pub mod agents;
 pub mod serve;
 pub mod worker;
 
-use std::future::Future;
+use std::future::{Future, pending};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -36,6 +36,9 @@ use crate::database::serving_pool;
 use crate::logging::request_completed;
 use crate::web::client_ip::TrustedProxies;
 use crate::web::internal::{self, InternalState, Metrics};
+use crate::web::login::{LoginLimiter, LoginState};
+use crate::web::oidc::{LoginAttempts, Oidc};
+use crate::web::session::WebSessionStore;
 use crate::web::stack::Edge;
 
 /// After a shutdown signal, in-flight requests get this long to finish.
@@ -199,6 +202,7 @@ pub async fn run(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let metrics = Arc::new(Metrics::default());
+    let mut session_cleanup = None;
     let (role, public, internal_listen, internal_router) = match config {
         Config::Serve(c) => {
             let state = PublicState {
@@ -208,14 +212,37 @@ pub async fn run(
                 trusted_proxies: c.trusted_proxies,
                 metrics: metrics.clone(),
             };
+            let database = serving_pool(c.common.database_url);
+            let router = if let Some(client) = c.oidc_client {
+                let oidc = Oidc::new(
+                    &state.oidc_issuer,
+                    &state.public_base_url,
+                    client.id,
+                    client.secret,
+                    state.clock.clone(),
+                )
+                .map_err(|_| io::Error::other("OIDC client setup failed"))?;
+                let sessions = WebSessionStore::new(database.clone());
+                session_cleanup = Some(sessions.clone());
+                let login = LoginState {
+                    oidc: Arc::new(oidc),
+                    attempts: LoginAttempts::new(database.clone()),
+                    sessions,
+                    base: state.public_base_url.clone(),
+                    limiter: LoginLimiter::default(),
+                };
+                serve::app_with_login(state, login)
+            } else {
+                serve::app(state)
+            };
             (
                 Role::Serve,
-                Some((c.common.listen, serve::app(state).into_router())),
+                Some((c.common.listen, router.into_router())),
                 c.internal_listen,
                 internal::app(InternalState {
                     role: Role::Serve,
                     metrics,
-                    database: serving_pool(c.common.database_url),
+                    database,
                 }),
             )
         }
@@ -278,13 +305,21 @@ pub async fn run(
         }
     };
     tokio::pin!(servers);
-    tokio::select! {
-        () = shutdown => {
-            let _ = stop_tx.send(true);
-            servers.await
+    {
+        let sweep = async move {
+            match session_cleanup {
+                Some(store) => store.sweep_expired().await,
+                None => pending().await,
+            }
+        };
+        tokio::select! {
+            () = shutdown => {}
+            result = &mut servers => return result,
+            () = sweep => unreachable!("session sweep does not return"),
         }
-        result = &mut servers => result,
     }
+    let _ = stop_tx.send(true);
+    servers.await
 }
 
 #[cfg(test)]
@@ -355,6 +390,7 @@ mod tests {
             public_base_url: BaseUrl::parse("https://app.example.test").unwrap(),
             oidc_issuer: Issuer::parse("https://login.example.test/application/o/stackwatch/")
                 .unwrap(),
+            oidc_client: None,
         }
     }
 

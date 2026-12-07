@@ -9,11 +9,23 @@ Every role reads environment variables once at startup and validates them. A bad
 | `STACKWATCH_DATABASE_URL` | required | required | required | yes | valid `postgres://` or `postgresql://` connection URL; each role gets its own database role |
 | `STACKWATCH_PUBLIC_BASE_URL` | required | not read | required | no | the role's own public origin: `http` or `https`, host, no credentials, path, query or fragment; scheme and host are lowercased and a trailing slash is dropped |
 | `STACKWATCH_OIDC_ISSUER` | required | not read | required | no | copy it exactly from the provider's discovery document (the `issuer` field), including case and trailing slash; it is kept exactly as given, because it is compared byte for byte with the `iss` claim: a path and trailing slash are allowed (Authentik: `https://<host>/application/o/<slug>/`); `https`, or `http` on loopback only; no credentials, query, fragment or whitespace |
+| `STACKWATCH_OIDC_CLIENT_ID` | optional pair | not read | not read | no | confidential Authentik client ID for this web origin |
+| `STACKWATCH_OIDC_CLIENT_SECRET` | optional pair | not read | not read | yes | store the confidential client secret in the web role's Kubernetes Secret |
 | `STACKWATCH_LISTEN_ADDR` | optional | optional | optional | no | socket address; defaults `0.0.0.0:8080` (`serve`), `0.0.0.0:9090` (`worker`), `0.0.0.0:8081` (`agents`); the worker has no public listener, so this is its internal one |
 | `STACKWATCH_INTERNAL_LISTEN_ADDR` | optional | not read | optional | no | socket address for `/healthz`, `/readyz` and `/metrics` only; defaults `0.0.0.0:9091` (`serve`), `0.0.0.0:9092` (`agents`); must differ from `STACKWATCH_LISTEN_ADDR`. Never publish it through Pangolin; the network policy admits the monitoring namespace only |
 | `STACKWATCH_TRUSTED_PROXIES` | optional | not read | optional | no | comma-separated IP addresses or CIDR ranges (`10.42.0.0/16, fd00:1::/64`) of the proxy hops whose `X-Forwarded-For` is believed. Default empty: trust nobody, so every visitor's rate-limit key is the proxy's address (one shared bucket) |
 
 Later stories add their names here in the same pull request that reads them.
+
+## >_ Web sign-in
+
+With both client variables set, `serve` requires an HTTPS public origin and shows the sign-in action. Register the exact redirect URL by appending `/auth/callback` to `STACKWATCH_PUBLIC_BASE_URL`. The confidential provider advertises authorization code with S256 PKCE and uses an RSA signing key with RS256. The discovery, token and key endpoints share the configured issuer origin. Configure only `openid` and the approved `profile` mapping for this client. Keep passwords, upstream tokens and sign-in email in Authentik. Map each environment to its own client and restrict staging admission at the provider.
+
+App sign-out revokes the session and clears browser cache and storage. The sign-out page continues to the provider's bare end-session endpoint when discovery supplies one on the issuer origin. Set a dedicated Authentik invalidation flow that signs the user out and returns them to the fixed StackWatch home URL. Verify the return route through the browser. StackWatch discards the ID token after sign-in.
+
+The web process allows eight sign-in starts per client address and 60 per replica in a rolling minute. Requests above either limit receive HTTP 429 with `Retry-After`. Verify the proxy chain before exposing sign-in so the trusted proxy rules attribute each request to its client. Requests without a known address share a single limit.
+
+With sign-in enabled, the web role purges expired sessions on startup and every 24 hours. A temporary failure records the `session_cleanup_failed` event without database details and retries after five minutes.
 
 ## >_ Migration Job
 

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block head %}
+<script defer src="/static/{{ script_file }}"></script>
+{% if let Some(url) = destination %}<noscript><meta http-equiv="refresh" content="3;url={{ url }}"></noscript>{% endif %}
+{% endblock %}
+{% block main %}
+<section class="stack-list" aria-labelledby="logout-heading">
+  <h1 id="logout-heading">Signed out of StackWatch</h1>
+  {% if let Some(url) = destination %}
+  <p><a id="continue-sign-out" class="button button-primary" href="{{ url }}">Continue to the sign-in service to finish</a></p>
+  {% endif %}
+  <a href="/">Return home</a>
+</section>
+{% endblock %}

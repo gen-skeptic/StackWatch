@@ -4,9 +4,16 @@
 <section class="hero stack-list" aria-labelledby="hero-title">
 <h1 id="hero-title">Get notified on all your vulnerabilities <em>in real time</em> from one place.</h1>
 <p class="lead">StackWatch will monitor the software versions you list against public vulnerability and end-of-life sources, so you can see what needs attention.</p>
+{% if signin_available %}
+<p class="notice notice-info"><strong class="word">In development</strong> Software monitoring and email alerts are planned for a later release.</p>
+{% else %}
 <p class="notice notice-info"><strong class="word">In development</strong> Account enrollment and email alerts are planned for a later release.</p>
+{% endif %}
 <nav class="actions" aria-label="On this page">
-  <a class="button button-primary" href="#how-it-works">How it will work</a>
+  {% if signin_available %}
+  <a class="button button-primary" href="/login">Sign in or create an account</a>
+  {% endif %}
+  <a class="button {% if signin_available %}button-link{% else %}button-primary{% endif %}" href="#how-it-works">How it will work</a>
   <a class="button button-link" href="#data-sources">About the data</a>
 </nav>
 </section>

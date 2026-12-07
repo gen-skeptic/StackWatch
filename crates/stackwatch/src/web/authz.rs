@@ -1,7 +1,7 @@
 //! The one authorization layer.
 //!
 //! The session loader will establish a [`Principal`] and put it in the
-//! request extensions. Until sessions land, identity defaults to anonymous.
+//! request extensions. Without a session, identity defaults to anonymous.
 //!
 //! Rules, from docs/architecture.md (decision 4):
 //!
@@ -21,6 +21,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
+use tower_sessions::Session;
 
 use super::errors::{self, AppError};
 
@@ -32,11 +33,31 @@ pub struct Principal(Identity);
 // Only this module and its children can construct a signed-in principal.
 // Keep the session-to-principal conversion here when the session loader lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "Sessions are not wired yet"))]
 enum Identity {
     Anonymous,
     User(UserId),
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Agents sessions are not wired yet")
+    )]
     Admin(UserId),
+}
+
+pub(super) async fn load_web_principal(
+    session: Session,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    match super::session::user_id(&session).await {
+        Ok(Some(user)) => {
+            request
+                .extensions_mut()
+                .insert(Principal(Identity::User(user)));
+        }
+        Ok(None) => {}
+        Err(_) => return errors::server_error(),
+    }
+    next.run(request).await
 }
 
 impl Principal {

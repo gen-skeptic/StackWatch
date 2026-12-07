@@ -44,6 +44,20 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     }
 }
 
+impl Routes {
+    pub(crate) fn merge(self, other: Self) -> Self {
+        Self(self.0.merge(other.0))
+    }
+
+    pub(crate) fn with_web_sessions(self, store: super::session::WebSessionStore) -> Self {
+        Self(
+            self.0
+                .route_layer(from_fn(super::authz::load_web_principal))
+                .route_layer(super::session::layer(store)),
+        )
+    }
+}
+
 impl<S: Clone + Send + Sync + 'static> Default for Routes<S> {
     fn default() -> Self {
         Self::new()

@@ -7,6 +7,7 @@
 {% if layout.noindex %}<meta name="robots" content="noindex">
 {% endif %}<title>{{ layout.title }} | StackWatch</title>
 <link rel="stylesheet" href="/static/{{ layout.stylesheet_file() }}">
+{% block head %}{% endblock %}
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>

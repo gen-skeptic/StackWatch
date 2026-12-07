@@ -134,6 +134,7 @@ struct ErrorPage {
 #[template(path = "landing.html")]
 pub struct Landing {
     pub layout: Layout,
+    pub signin_available: bool,
 }
 
 #[cfg(test)]
@@ -231,7 +232,12 @@ mod tests {
         for (theme, value) in [(Theme::Mocha, "mocha"), (Theme::Latte, "latte")] {
             let mut layout = Layout::public("t", "/");
             layout.theme = Some(theme);
-            let html = Landing { layout }.render().unwrap();
+            let html = Landing {
+                layout,
+                signin_available: false,
+            }
+            .render()
+            .unwrap();
             assert!(html.contains(&format!(r#"<html lang="en" data-theme="{value}">"#)));
         }
     }
@@ -243,14 +249,24 @@ mod tests {
             ..Layout::public("t", "/stack")
         };
         assert_eq!(account.home_href(), "/stack");
-        let html = Landing { layout: account }.render().unwrap();
+        let html = Landing {
+            layout: account,
+            signin_available: false,
+        }
+        .render()
+        .unwrap();
         assert!(html.contains(r#"<a href="/stack" aria-current="page">Stack</a>"#));
 
         let admin = Layout {
             nav: Nav::Admin,
             ..Layout::public("t", "/agents")
         };
-        let html = Landing { layout: admin }.render().unwrap();
+        let html = Landing {
+            layout: admin,
+            signin_available: false,
+        }
+        .render()
+        .unwrap();
         assert!(html.contains(r#"<span class="admin-tag">Admin</span>"#));
         assert!(html.contains(r#"class="nav-agents" aria-current="page">Agents"#));
     }

@@ -1,10 +1,13 @@
 //! The `serve` role: the public product.
 
-use axum::routing::get;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
 
 use super::PublicState;
 use crate::assets;
 use crate::web::authz::Access;
+use crate::web::login::{self, LoginState};
+use crate::web::oidc::CALLBACK_PATH;
 use crate::web::stack::{HardenedRouter, Routes, harden};
 
 /// Builds the public role's completed middleware stack.
@@ -18,23 +21,51 @@ use crate::web::stack::{HardenedRouter, Routes, harden};
 /// }
 /// ```
 pub fn app(state: PublicState) -> HardenedRouter {
-    let routes = Routes::new()
-        .route(Access::Public, "/", get(landing))
+    harden(common_routes(false), state.edge())
+}
+
+pub(crate) fn app_with_login(state: PublicState, login: LoginState) -> HardenedRouter {
+    let sessions = login.sessions.clone();
+    let auth_routes = Routes::new()
+        .route(
+            Access::Public,
+            "/login",
+            get(login::login).head(reject_head),
+        )
+        .route(
+            Access::Public,
+            CALLBACK_PATH,
+            get(login::callback).head(reject_head),
+        )
+        .route(Access::SignedIn, "/account", get(login::account))
+        .route(Access::SignedIn, "/logout", post(login::logout))
+        .with_state(login)
+        .with_web_sessions(sessions);
+    harden(common_routes(true).merge(auth_routes), state.edge())
+}
+
+fn common_routes<S: Clone + Send + Sync + 'static>(signin_available: bool) -> Routes<S> {
+    Routes::new()
+        .route(Access::Public, "/", get(move || landing(signin_available)))
         .route(Access::Public, assets::ROUTE, get(assets::serve_asset))
         // Suppress browsers' implicit icon requests until StackWatch has one.
         .route(
             Access::Public,
             "/favicon.ico",
-            get(|| async { axum::http::StatusCode::NO_CONTENT }),
-        );
-    harden(routes, state.edge())
+            get(|| async { StatusCode::NO_CONTENT }),
+        )
+}
+
+async fn reject_head() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
 }
 
 /// The public landing page explains the service and its planned availability.
-async fn landing() -> axum::response::Response {
+async fn landing(signin_available: bool) -> axum::response::Response {
     crate::ui::render(
         &crate::ui::Landing {
             layout: crate::ui::Layout::public("Software vulnerability monitoring", "/"),
+            signin_available,
         },
         false,
     )
