@@ -21,6 +21,7 @@ mod tests;
 const COOKIE_NAME: &str = "__Host-stackwatch";
 const IDLE_EXPIRY: Expiry = Expiry::OnInactivity(Duration::hours(1));
 const USER_KEY: &str = "user_id";
+const CSRF_KEY: &str = "csrf_token";
 const SESSION_DATABASE_ERROR: &str = "web session storage failed";
 const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(86_400);
 const SWEEP_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(300);
@@ -96,8 +97,22 @@ pub async fn sign_in(
         .insert(USER_KEY, id.to_string())
         .await
         .map_err(|_| SessionError)?;
+    form_token(session).await?;
     session.save().await.map_err(|_| SessionError)?;
     Ok(UserId(id))
+}
+
+/// Existing authenticated sessions receive a token the first time they open a form.
+pub(crate) async fn form_token(session: &Session) -> Result<String, SessionError> {
+    if let Some(token) = session.get(CSRF_KEY).await.map_err(|_| SessionError)? {
+        return Ok(token);
+    }
+    let token = Id::default().to_string();
+    session
+        .insert(CSRF_KEY, &token)
+        .await
+        .map_err(|_| SessionError)?;
+    Ok(token)
 }
 
 /// Screen or middleware callers establish their tenant only from this value.

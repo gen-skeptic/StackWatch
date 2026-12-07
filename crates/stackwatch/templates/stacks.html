@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="stacks-heading">
+  <h1 class="page-title" id="stacks-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Your stacks</h1>
+  <p class="lead">You can create one personal stack and save up to 50 software versions.</p>
+  {% if stacks.is_empty() %}
+  <div class="panel-cut empty dot-grid">
+    <h2>You have no stacks yet.</h2>
+    <p>Create a stack to list the software you run on a site or system.</p>
+    <div class="actions">
+      <a class="button button-primary" href="/stack/new">Create a stack</a>
+    </div>
+  </div>
+  {% else %}
+  <div class="table-wrap" role="region" aria-labelledby="stacks-caption" tabindex="0">
+    <table class="table">
+      <caption id="stacks-caption">Personal stacks</caption>
+      <thead>
+        <tr><th scope="col">Stack</th><th scope="col">Monitoring</th></tr>
+      </thead>
+      <tbody>
+        {% for stack in stacks %}
+        <tr>
+          <th scope="row"><a href="/stack/{{ stack.id }}">{{ stack.name }}</a></th>
+          <td>Not checked yet</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>Vulnerability and end-of-life checks and alerts are still in development.</p>
+  {% endif %}
+</section>
+{% endblock %}

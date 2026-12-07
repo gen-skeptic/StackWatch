@@ -14,10 +14,12 @@ use tower_sessions::Session;
 use super::authz::Principal;
 use super::client_ip::ClientAddr;
 use super::errors::{self, AppError};
+use super::headers::same_origin;
 use super::oidc::{
     AuthorizationResponse, BrowserKey, LOGIN_LIFETIME_SECONDS, LoginAttempts, Oidc, OidcError,
 };
 use super::session::{self, WebSessionStore};
+use super::workspace::STACKS_PATH;
 use crate::config::BaseUrl;
 use crate::ui::{self, Layout};
 
@@ -78,7 +80,7 @@ pub(crate) async fn login(
     client: Option<Extension<ClientAddr>>,
 ) -> Response {
     if principal.user_id().is_some() {
-        return auth_headers(Redirect::to(ACCOUNT_PATH).into_response());
+        return auth_headers(Redirect::to(STACKS_PATH).into_response());
     }
     if let Err(wait) = state.limiter.try_begin(client.map(|Extension(addr)| addr)) {
         let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
@@ -141,7 +143,7 @@ pub(crate) async fn callback(
         )
         .await
         {
-            Ok(_) => auth_headers(Redirect::to(ACCOUNT_PATH).into_response()),
+            Ok(_) => auth_headers(Redirect::to(STACKS_PATH).into_response()),
             Err(_) => auth_error(OidcError::Storage),
         },
         Err(error) => auth_error(error),
@@ -155,10 +157,7 @@ pub(crate) async fn callback(
 pub(crate) async fn account() -> Response {
     let mut response = auth_headers(ui::render(
         &AccountPage {
-            layout: Layout {
-                noindex: true,
-                ..Layout::public("Your account", ACCOUNT_PATH)
-            },
+            layout: Layout::signed_in("Your account", ACCOUNT_PATH),
         },
         true,
     ));
@@ -175,11 +174,7 @@ pub(crate) async fn logout(
     session: Session,
     headers: HeaderMap,
 ) -> Response {
-    if headers
-        .get(header::ORIGIN)
-        .and_then(|origin| origin.to_str().ok())
-        != Some(state.base.as_str())
-    {
+    if !same_origin(&headers, &state.base) {
         return auth_headers(AppError::Forbidden.into_response());
     }
     let cookie = match session::sign_out(&session).await {
@@ -337,11 +332,11 @@ mod tests {
                 .unwrap(),
             ),
             attempts: LoginAttempts::new(database.clone()),
-            sessions: WebSessionStore::new(database),
+            sessions: WebSessionStore::new(database.clone()),
             base: state.public_base_url.clone(),
             limiter,
         };
-        let app = serve::app_with_login(state, login);
+        let app = serve::app_with_login(state, login, database);
         let mut request = Request::get("/login")
             .header("x-forwarded-for", "192.0.2.254, 192.0.2.8")
             .body(Body::empty())

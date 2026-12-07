@@ -83,7 +83,7 @@ The full list of what leaves StackWatch, and why, is in the architecture's "What
 
 ## >_ Status
 
-**StackWatch is a preview, and its first deployment is in progress.** The landing page says so: account sign-up and email alerts are planned for a later release. This section only describes what works.
+**StackWatch is in guarded testing.** Signed-in users can create a personal stack and save software names and versions. Vulnerability monitoring and email alerts are planned for a later release.
 
 **Built and on `main`:**
 
@@ -91,10 +91,11 @@ The full list of what leaves StackWatch, and why, is in the architecture's "What
 - **The request path.** A strict content security policy and security headers, one authorization layer, the "unseen is not found" rule, and error pages that reveal nothing.
 - **Operations.** A separate internal port for `/healthz`, `/readyz` and `/metrics`, visitor addresses taken only from trusted proxies, request-header and drain deadlines, and structured JSON logs with no tokens, cookies, addresses or pasted content.
 - **The database.** Embedded migrations with lock and statement timeouts, the schema and role baseline, and tenant row-level security.
+- **Sign-in and inventory.** The web role uses the configured Authentik issuer and durable sessions. The personal workspace lists saved software and requires a preview before adding a version.
 - **The interface foundation.** The stylesheet, self-hosted fonts, the base layout and light and dark themes that follow the device.
 - **Delivery.** A release image built from `main`, signed with build provenance and an SBOM attestation, and verified before it is recorded for promotion.
 
-**Next:** sign-in, the catalog and ingest, matching, stacks and import, and alerting. The plan is in [docs/sprint-plan.md](docs/sprint-plan.md).
+**Next** are the catalog and ingest, matching, imports, and alerting. The plan is in [docs/sprint-plan.md](docs/sprint-plan.md).
 
 ---
 

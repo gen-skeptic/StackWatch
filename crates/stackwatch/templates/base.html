@@ -12,10 +12,10 @@
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
 <header class="site-header"><div class="container"><a class="brand" href="{{ layout.home_href() }}"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch{% if layout.is_admin() %}<span class="admin-tag">Admin</span>{% endif %}</a>
-{% let items = layout.nav_items() %}
-{% if !items.is_empty() %}
+{% let nav_items = layout.nav_items() %}
+{% if !nav_items.is_empty() %}
 <nav class="site-nav" aria-label="Main"><ul>
-{% for item in items %}<li><a href="{{ item.href }}"{% if item.agents %} class="nav-agents"{% endif %}{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
+{% for item in nav_items %}<li><a href="{{ item.href }}"{% if item.agents %} class="nav-agents"{% endif %}{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
 {% endfor %}</ul></nav>
 {% endif %}</div></header>
 <main id="main" tabindex="-1" class="container">

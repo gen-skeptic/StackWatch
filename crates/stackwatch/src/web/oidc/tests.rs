@@ -319,6 +319,164 @@ fn response_cookie(reply: &Reply, prefix: &str) -> String {
         .to_owned()
 }
 
+async fn workspace_form(
+    app: &HardenedRouter,
+    path: &str,
+    cookie: &str,
+    origin: &str,
+    body: String,
+) -> Reply {
+    let request = Request::post(path)
+        .header(header::COOKIE, cookie)
+        .header(header::ORIGIN, origin)
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(body))
+        .unwrap();
+    send_request(app, Actor::Anonymous, request).await
+}
+
+fn hidden_input<'a>(reply: &'a Reply, name: &str) -> &'a str {
+    let html = std::str::from_utf8(&reply.body).unwrap();
+    html.split_once(&format!("name=\"{name}\" value=\""))
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0
+}
+
+async fn exercise_workspace(app: &HardenedRouter, cookie: &str) {
+    let stacks = browser_request(app, Method::GET, "/stack", Some(cookie)).await;
+    assert_eq!(stacks.status, StatusCode::OK);
+    assert_eq!(stacks.headers[header::CACHE_CONTROL], "no-store");
+    assert!(String::from_utf8_lossy(&stacks.body).contains("/stack/new"));
+
+    let new = browser_request(app, Method::GET, "/stack/new", Some(cookie)).await;
+    let csrf = hidden_input(&new, "csrf");
+    let invalid = workspace_form(
+        app,
+        "/stack/new",
+        cookie,
+        FIXTURE_URL,
+        format!("name=+&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(String::from_utf8_lossy(&invalid.body).contains("Enter a stack name"));
+    let refused = workspace_form(
+        app,
+        "/stack/new",
+        cookie,
+        "https://unrelated.example.test",
+        format!("name=Denied&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let wrong_token = workspace_form(
+        app,
+        "/stack/new",
+        cookie,
+        FIXTURE_URL,
+        "name=Denied&csrf=wrong".into(),
+    )
+    .await;
+    assert_eq!(wrong_token.status, StatusCode::FORBIDDEN);
+    let wrong_site = Request::post("/stack/new")
+        .header(header::COOKIE, cookie)
+        .header(header::ORIGIN, FIXTURE_URL)
+        .header("sec-fetch-site", "same-site")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(format!("name=Denied&csrf={csrf}")))
+        .unwrap();
+    assert_eq!(
+        send_request(app, Actor::Anonymous, wrong_site).await.status,
+        StatusCode::FORBIDDEN,
+    );
+    let oversized = workspace_form(
+        app,
+        "/stack/new",
+        cookie,
+        FIXTURE_URL,
+        format!("name={}&csrf={csrf}", "x".repeat(4096)),
+    )
+    .await;
+    assert_eq!(oversized.status, StatusCode::PAYLOAD_TOO_LARGE);
+    let slow = Request::post("/stack/new")
+        .header(header::COOKIE, cookie)
+        .header(header::ORIGIN, FIXTURE_URL)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from_stream(futures_util::stream::pending::<
+            Result<axum::body::Bytes, std::convert::Infallible>,
+        >()))
+        .unwrap();
+    assert_eq!(
+        send_request(app, Actor::Anonymous, slow).await.status,
+        StatusCode::REQUEST_TIMEOUT,
+    );
+    let created = workspace_form(
+        app,
+        "/stack/new",
+        cookie,
+        FIXTURE_URL,
+        format!("name=Home+lab&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::SEE_OTHER);
+    let location = created.headers[header::LOCATION].to_str().unwrap();
+    assert!(location.starts_with("/stack/"));
+
+    let unknown = browser_request(app, Method::GET, "/stack/not-a-uuid", Some(cookie)).await;
+    let missing = browser_request(app, Method::GET, "/missing", Some(cookie)).await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    assert_eq!(unknown.body, missing.body);
+
+    let add = format!("{location}/items/new");
+    let item_form = browser_request(app, Method::GET, &add, Some(cookie)).await;
+    assert_eq!(item_form.status, StatusCode::OK);
+    assert_eq!(item_form.headers[header::REFERRER_POLICY], "same-origin");
+    assert_eq!(hidden_input(&item_form, "csrf"), csrf);
+    let item_fields = format!("name=Example+%26+Service&version=1.2.3&csrf={csrf}");
+    let preview = workspace_form(
+        app,
+        &format!("{location}/items/preview"),
+        cookie,
+        FIXTURE_URL,
+        item_fields.clone(),
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK);
+    let preview_html = std::str::from_utf8(&preview.body).unwrap();
+    assert!(preview_html.contains("1.2.3"));
+    assert!(!preview_html.contains("Example & Service"));
+    let token = hidden_input(&preview, "token");
+    let before = browser_request(app, Method::GET, location, Some(cookie)).await;
+    assert!(!String::from_utf8_lossy(&before.body).contains("1.2.3"));
+
+    let save = format!("{location}/items");
+    let changed = workspace_form(
+        app,
+        &save,
+        cookie,
+        FIXTURE_URL,
+        format!("token={token}&name=Changed&version=1.2.3&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::CONFLICT);
+    let confirmation = format!("token={token}&{item_fields}");
+    let saved = workspace_form(app, &save, cookie, FIXTURE_URL, confirmation.clone()).await;
+    assert_eq!(saved.status, StatusCode::SEE_OTHER);
+    assert_eq!(saved.headers[header::LOCATION], location);
+    let replayed = workspace_form(app, &save, cookie, FIXTURE_URL, confirmation).await;
+    assert_eq!(replayed.status, StatusCode::CONFLICT);
+
+    let detail = browser_request(app, Method::GET, location, Some(cookie)).await;
+    assert_eq!(detail.status, StatusCode::OK);
+    let html = String::from_utf8_lossy(&detail.body);
+    assert!(html.contains("Home lab"));
+    assert_eq!(html.matches("1.2.3").count(), 1);
+}
+
 #[sqlx::test(migrations = false)]
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -> sqlx::Result<()> {
@@ -341,6 +499,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             base: BaseUrl::parse(FIXTURE_URL).unwrap(),
             limiter: Default::default(),
         },
+        database.clone(),
     );
 
     let anonymous = browser_request(&app, Method::GET, "/account", None).await;
@@ -368,7 +527,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
     );
     let signed_in = browser_request(&app, Method::GET, &callback, Some(&pending)).await;
     assert_eq!(signed_in.status, StatusCode::SEE_OTHER);
-    assert_eq!(signed_in.headers[header::LOCATION], "/account");
+    assert_eq!(signed_in.headers[header::LOCATION], "/stack");
     assert_eq!(signed_in.headers[header::REFERRER_POLICY], "no-referrer");
     let active = response_cookie(&signed_in, "__Host-stackwatch=");
     let account = browser_request(&app, Method::GET, "/account", Some(&active)).await;
@@ -380,6 +539,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             .unwrap()
             .contains("You’re signed in")
     );
+    exercise_workspace(&app, &active).await;
 
     let stylesheet = format!("/static/{}", crate::assets::STYLESHEET_FILE);
     let asset = browser_request(&app, Method::GET, &stylesheet, Some(&active)).await;

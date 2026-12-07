@@ -2,6 +2,7 @@
 
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use sqlx::PgPool;
 
 use super::PublicState;
 use crate::assets;
@@ -9,6 +10,7 @@ use crate::web::authz::Access;
 use crate::web::login::{self, LoginState};
 use crate::web::oidc::CALLBACK_PATH;
 use crate::web::stack::{HardenedRouter, Routes, harden};
+use crate::web::workspace::{self, WorkspaceState};
 
 /// Builds the public role's completed middleware stack.
 ///
@@ -24,8 +26,17 @@ pub fn app(state: PublicState) -> HardenedRouter {
     harden(common_routes(false), state.edge())
 }
 
-pub(crate) fn app_with_login(state: PublicState, login: LoginState) -> HardenedRouter {
+pub(crate) fn app_with_login(
+    state: PublicState,
+    login: LoginState,
+    database: PgPool,
+) -> HardenedRouter {
     let sessions = login.sessions.clone();
+    let workspace_routes = workspace::routes(WorkspaceState::new(
+        database,
+        state.public_base_url.clone(),
+        state.clock.clone(),
+    ));
     let auth_routes = Routes::new()
         .route(
             Access::Public,
@@ -40,6 +51,7 @@ pub(crate) fn app_with_login(state: PublicState, login: LoginState) -> HardenedR
         .route(Access::SignedIn, "/account", get(login::account))
         .route(Access::SignedIn, "/logout", post(login::logout))
         .with_state(login)
+        .merge(workspace_routes)
         .with_web_sessions(sessions);
     harden(common_routes(true).merge(auth_routes), state.edge())
 }

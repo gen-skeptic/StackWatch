@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="add-software-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <span aria-current="page">Add software</span>
+  </nav>
+  <h1 class="page-title" id="add-software-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Add software</h1>
+  {% if let Some(message) = error %}
+  <p class="notice notice-error" id="software-error" role="alert"><strong class="word">Error</strong> {{ message }}</p>
+  {% endif %}
+  <form class="form" action="/stack/{{ stack.id }}/items/preview" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="software-name">Software name</label>
+      <p class="hint" id="software-name-hint">For example, PostgreSQL.</p>
+      <input id="software-name" name="name" type="text" value="{{ name }}" maxlength="160" required
+        aria-describedby="software-name-hint{% if error.is_some() %} software-error{% endif %}">
+    </div>
+    <div class="field">
+      <label for="software-version">Version</label>
+      <p class="hint" id="software-version-hint">Enter the exact version you run, such as 18.1.</p>
+      <input id="software-version" name="version" type="text" value="{{ version }}" maxlength="80" required
+        spellcheck="false" autocapitalize="none"
+        aria-describedby="software-version-hint{% if error.is_some() %} software-error{% endif %}">
+    </div>
+    <div class="actions">
+      <button class="button button-primary" type="submit">Preview item</button>
+      <a class="button button-link" href="/stack/{{ stack.id }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

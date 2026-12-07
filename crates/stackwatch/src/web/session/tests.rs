@@ -98,7 +98,9 @@ async fn session_rotation_lifetimes_and_revocation_keep_ownership_in_step(admin:
             .fetch_one(&web)
             .await
             .unwrap();
-    assert_eq!(stored_data.0, serde_json::json!({}));
+    let old_token = form_token(&session).await.unwrap();
+    assert_eq!(stored_data.0.as_object().unwrap().len(), 1);
+    assert!(stored_data.0[CSRF_KEY].as_str() == Some(old_token.as_str()));
 
     assert_eq!(
         sign_in(&store, &session, issuer, "person").await.unwrap(),
@@ -106,6 +108,7 @@ async fn session_rotation_lifetimes_and_revocation_keep_ownership_in_step(admin:
     );
     let new_id = session.id().unwrap();
     assert_ne!(old_id, new_id);
+    assert!(form_token(&session).await.unwrap() != old_token);
     store.save(&stale).await.unwrap();
     assert!(store.load(&old_id).await.unwrap().is_none());
     assert_eq!(row_counts(&web).await, (1, 1));

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="preview-item-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <span aria-current="page">Preview item</span>
+  </nav>
+  <h1 class="page-title" id="preview-item-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Review before adding</h1>
+  <p class="lead">Confirm the software name and version to save them to your stack.</p>
+  <dl class="kv">
+    <dt>Stack</dt>
+    <dd>{{ stack.name }}</dd>
+    <dt>Software name</dt>
+    <dd>{{ name }}</dd>
+    <dt>Version</dt>
+    <dd class="mono">{{ version }}</dd>
+  </dl>
+  <form class="form" action="/stack/{{ stack.id }}/items" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="name" value="{{ name }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    <div class="actions">
+      <button class="button button-primary" type="submit">Save software</button>
+      <a class="button button-link" href="/stack/{{ stack.id }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -27,6 +27,8 @@ The web process allows eight sign-in starts per client address and 60 per replic
 
 With sign-in enabled, the web role purges expired sessions on startup and every 24 hours. A temporary failure records the `session_cleanup_failed` event without database details and retries after five minutes.
 
+Signed-in users land on `/stack`. The personal workspace allows one new stack and 50 saved software versions per account. Existing stacks remain readable. Software entry requires a preview, which expires after ten minutes. The preview keeps only an input fingerprint in the session. Workspace forms have a 4 KiB limit and a five-second transfer deadline. A rolling minute allows 120 write attempts per account, 240 per validated client address and 600 per Web replica. Requests with no validated address share a limit.
+
 ## >_ Migration Job
 
 `stackwatch migrate` reads only `STACKWATCH_DATABASE_URL` and exits after applying the embedded migrations. Give this command the `sw_migrator` database URL. Exit code 0 means the schema is current for the binary. Exit code 1 means connection or migration failure. Invalid configuration exits with code 2.
@@ -36,6 +38,8 @@ The migration connection has a five-second connection deadline. Its PostgreSQL s
 The database TLS client uses rustls with AWS-LC and the container's trust store. For a private CA, configure `sslmode=verify-full` and point the URL's `sslrootcert` parameter at the mounted CA certificate.
 
 Run the image's Job before rolling out its serving roles. For an application rollback, rerun the previous image's Job and roll out that image. Later successful migrations stay in place. The older Job still validates the checksums it knows and rejects any partially applied migration.
+
+The workspace introduces additive migration 6. Roll back the application image with migration 6 still applied so saved inventory remains available when the workspace image returns.
 
 Provision `sw_migrator`, `sw_web`, `sw_worker` and `sw_agents` outside StackWatch before running the Job. The dedicated database belongs to `sw_migrator`, which has `BYPASSRLS` and can create objects in `public` without superuser, `CREATEDB` or `CREATEROLE`. Run the first migration as this role so it owns `public._sqlx_migrations`.
 
