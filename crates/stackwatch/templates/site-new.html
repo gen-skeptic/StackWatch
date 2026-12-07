@@ -7,12 +7,17 @@
   {% if stacks.is_empty() %}
   <p>To add a site, <a href="/account">verify your alert address</a> and choose a stack you can edit.</p>
   {% else %}
+  <p>Choose the exact public hostname whose DNS records you can edit. StackWatch will give you a TXT record to publish at your DNS provider.</p>
   <form class="form" action="/sites/new" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field"><label for="site-stack">Stack</label><select id="site-stack" name="stack_id" required>
       {% for stack in stacks %}<option value="{{ stack.id }}">{{ stack.name }}</option>{% endfor %}
     </select></div>
-    <div class="field"><label for="hostname">Hostname</label><input id="hostname" name="hostname" placeholder="www.example.com" maxlength="253" required></div>
+    <div class="field">
+      <label for="hostname">Hostname</label>
+      <input id="hostname" name="hostname" placeholder="www.example.com" maxlength="253" aria-describedby="hostname-help" required>
+      <p class="hint" id="hostname-help">Enter the hostname only, such as <code>www.example.com</code>. Leave out the scheme, port, and path.</p>
+    </div>
     <button class="button button-primary">Continue to DNS verification</button>
   </form>
   {% endif %}

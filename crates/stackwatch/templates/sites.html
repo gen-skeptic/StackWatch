@@ -2,7 +2,8 @@
 {% block main %}
 <section class="stack-list">
   <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Sites</h1>
-  <p>Check the response headers of domains you verify by DNS.</p>
+  <p>Add a public hostname, verify that you control its DNS, and check its HTTP response headers.</p>
+  {% if !checks_enabled %}<p class="notice notice-info">Site verification and header checks are currently unavailable.</p>{% endif %}
   <a class="button button-primary" href="/sites/new">Add a site</a>
   {% if sites.is_empty() %}<div class="panel-cut empty"><p>No sites have been added.</p></div>
   {% else %}<div class="table-wrap" role="region" aria-label="Sites" tabindex="0"><table class="table">

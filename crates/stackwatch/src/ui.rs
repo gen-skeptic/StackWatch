@@ -115,6 +115,7 @@ impl Layout {
         let links: &[(&'static str, &'static str)] = match self.nav {
             Nav::Public => &[],
             Nav::Account => &[
+                ("Dashboard", "/dashboard"),
                 ("Stack", "/stack"),
                 ("Findings", "/findings"),
                 ("Sites", "/sites"),

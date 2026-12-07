@@ -21,14 +21,32 @@
     <a class="button button-link" href="/stack/{{ stack.id }}/items/new">Add by name</a>
     {% endif %}
     <a class="button button-link" href="/stack/{{ stack.id }}/import">Import software</a>
+    {% if !items.is_empty() %}
+    {% if let Some(csrf) = check_csrf %}
+    <form method="post" action="/stack/{{ stack.id }}/check">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="button" type="submit">Run check now</button>
+    </form>
+    {% else %}
+    <button class="button" type="button" disabled aria-describedby="stack-check-status">Run check now</button>
+    {% endif %}
+    {% endif %}
   </div>
+  {% if check_pending %}
+  <p class="notice notice-info" id="stack-check-status" role="status">Check queued. <a href="/stack/{{ stack.id }}">Refresh results</a>.</p>
+  {% else if !items.is_empty() && !monitoring_enabled %}
+  <p class="hint" id="stack-check-status">Software monitoring is unavailable.</p>
+  {% endif %}
+  {% if let Some(notice) = check_notice %}
+  <p class="notice notice-info" role="status">{{ notice }}</p>
+  {% endif %}
   {% endif %}
   {% if !items.is_empty() %}
   <div class="table-wrap" role="region" aria-labelledby="software-caption" tabindex="0">
     <table class="table">
       <caption id="software-caption">Saved software</caption>
       <thead>
-        <tr><th scope="col">Software</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Last checked</th>{% if editable %}<th scope="col">Actions</th>{% endif %}</tr>
+        <tr><th scope="col">Software</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Last checked (UTC)</th>{% if editable %}<th scope="col">Actions</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for item in items %}
@@ -41,7 +59,7 @@
             {% when None %}{{ item.monitoring_label() }}{% if item.needs_lockfile %}. Add a lockfile to check the exact version.{% endif %}
             {% endmatch %}
           </td>
-          <td>{% match item.checked_on %}{% when Some with (date) %}<time datetime="{{ date }}">{{ date }}</time>{% when None %}—{% endmatch %}</td>
+          <td>{% match item.checked_on %}{% when Some with (date) %}<time datetime="{{ date }}Z">{{ date }}</time>{% when None %}—{% endmatch %}</td>
           {% if editable %}<td><a href="/stack/{{ stack.id }}/items/{{ item.id }}/remove" aria-label="Remove {{ item.raw_name }} {{ item.version_spec }}">Remove</a></td>{% endif %}
         </tr>
         {% endfor %}

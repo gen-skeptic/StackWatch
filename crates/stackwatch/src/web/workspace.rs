@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use askama::Template;
-use axum::extract::{DefaultBodyLimit, Form, FromRequest, FromRequestParts, Path, Request, State};
+use axum::extract::{
+    DefaultBodyLimit, Form, FromRequest, FromRequestParts, Path, RawQuery, Request, State,
+};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -26,7 +28,9 @@ use super::session::form_token;
 use super::stack::Routes;
 use crate::clock::SharedClock;
 use crate::config::BaseUrl;
-use crate::database::tenant::inventory::{InventoryStack, InventoryTeam, ParsedItem};
+use crate::database::tenant::inventory::{
+    InventoryStack, InventoryTeam, ParsedItem, StackCheckRequest,
+};
 use crate::database::tenant::{
     STACK_ITEM_NAME_MAX, STACK_ITEM_VERSION_MAX, Stack, StackItem, WebTransaction, WorkspaceWrite,
 };
@@ -51,6 +55,7 @@ pub(crate) struct WorkspaceState {
     database: PgPool,
     base: BaseUrl,
     clock: SharedClock,
+    monitoring_enabled: bool,
     writes: Arc<Mutex<VecDeque<WorkspaceWriteAttempt>>>,
 }
 
@@ -60,6 +65,7 @@ impl WorkspaceState {
             database,
             base,
             clock,
+            monitoring_enabled: crate::monitoring::enabled(),
             writes: Arc::default(),
         }
     }
@@ -105,6 +111,11 @@ pub(crate) fn routes(state: WorkspaceState) -> Routes {
                 .layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
         )
         .route(Access::SignedIn, "/stack/{id}", get(stack_detail))
+        .route(
+            Access::SignedIn,
+            "/stack/{id}/check",
+            post(run_stack_check).layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
+        )
         .route(Access::SignedIn, "/stack/{id}/items/new", get(new_item))
         .route(
             Access::SignedIn,
@@ -263,18 +274,68 @@ async fn stack_detail(
     State(state): State<WorkspaceState>,
     principal: Principal,
     Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+    session: Session,
 ) -> Result<Response, AppError> {
     let (mut tx, stack) = visible_stack(&state, principal, &id).await?;
     let items = db(tx.stack_items(stack.stack.id).await)?;
     let full = db(tx.active_capacity_reached(stack.team()).await)?;
+    let can_request_check = stack.editable && !items.is_empty() && state.monitoring_enabled;
+    let check_pending = can_request_check && db(tx.stack_check_pending(stack.stack.id).await)?;
     db(tx.commit().await)?;
+    let check_notice = if stack.editable && state.monitoring_enabled {
+        let query = query.as_deref().unwrap_or_default();
+        let check = url::form_urlencoded::parse(query.as_bytes()).find(|(name, _)| name == "check");
+        match check.as_ref().map(|(_, value)| value.as_ref()) {
+            Some("queued") if !check_pending => Some("Check requested. See the results below."),
+            Some("cooldown") => Some("A check was requested recently. Try again in a few minutes."),
+            Some("empty") => Some("Add software to this stack before requesting a check."),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let check_csrf = if can_request_check && !check_pending {
+        Some(csrf_token(&session).await?)
+    } else {
+        None
+    };
     Ok(render(&StackPage {
         layout: layout("Stack"),
         stack: stack.stack,
         editable: stack.editable,
         items,
         full,
+        monitoring_enabled: state.monitoring_enabled,
+        check_pending,
+        check_notice,
+        check_csrf,
     }))
+}
+
+#[derive(Deserialize)]
+struct RunCheck {}
+
+async fn run_stack_check(
+    State(state): State<WorkspaceState>,
+    principal: Principal,
+    Path(id): Path<String>,
+    _: WorkspaceForm<RunCheck>,
+) -> Result<Response, AppError> {
+    let (mut tx, stack) = editable_stack(&state, principal, &id).await?;
+    let path = stack_path(&stack.stack);
+    if !state.monitoring_enabled {
+        return Ok(Redirect::to(&path).into_response());
+    }
+    let result = db(tx.request_stack_check(stack.stack.id).await)?;
+    let status = match result {
+        StackCheckRequest::Queued => "queued",
+        StackCheckRequest::CoolingDown => "cooldown",
+        StackCheckRequest::Empty => "empty",
+        StackCheckRequest::Forbidden => return Err(AppError::Forbidden),
+    };
+    db(tx.commit().await)?;
+    Ok(Redirect::to(&format!("{path}?check={status}")).into_response())
 }
 
 async fn new_item(
@@ -624,6 +685,10 @@ struct StackPage {
     items: Vec<StackItem>,
     full: bool,
     editable: bool,
+    monitoring_enabled: bool,
+    check_pending: bool,
+    check_notice: Option<&'static str>,
+    check_csrf: Option<String>,
 }
 
 #[derive(Template)]

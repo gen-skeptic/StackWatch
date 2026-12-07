@@ -4,6 +4,10 @@
   <p><a href="/sites">Back to sites</a></p>
   <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ site.hostname }}</h1>
   <p class="lead">{{ site.status() }}</p>
+  {% if !checks_enabled %}<p class="notice notice-info">Site verification and header checks are currently unavailable.</p>{% endif %}
+  {% if site.verification_needs_attention() %}
+  <p>Check the TXT value and record name at your DNS provider. Confirm that the hostname resolves only to public IP addresses, then retry after the DNS change propagates.</p>
+  {% endif %}
   {% if let Some(scan) = scan %}
   <dl class="kv">
     <dt>Latest grade</dt><dd>{{ scan.grade }} ({{ scan.score }})</dd>
@@ -14,15 +18,31 @@
   <p><a href="{{ scan.details_url }}" rel="noreferrer">View the HTTP Observatory report</a></p>
   {% endif %}
   {% if can_check %}
-  <h2>Verify domain control</h2>
-  <p>Add this TXT record. Keep it in place so StackWatch can recheck ownership before future scans.</p>
-  <p>MDN HTTP Observatory publishes results for each hostname it scans.</p>
-  <dl class="kv"><dt>Record name</dt><dd class="mono">_stackwatch-verify.{{ site.hostname }}</dd>
-  <dt>Record value</dt><dd class="mono">stackwatch={{ site.verify_token }}</dd></dl>
+  <h2>Verify DNS control</h2>
+  <ol>
+    <li>Add the TXT record below at the DNS provider for <strong>{{ site.hostname }}</strong>.</li>
+    <li>Copy the value exactly. If your provider appends the zone name to the record name, enter the relative name. In the <code>example.com</code> zone, use <code>_stackwatch-verify.www</code> for <code>www.example.com</code>.</li>
+    <li>Wait for the record to become visible in public DNS.{% if checks_enabled %} Then select <strong>Verify DNS and check headers</strong>.{% endif %}</li>
+  </ol>
+  <dl class="kv">
+    <dt>Type</dt><dd>TXT</dd>
+    <dt>Full record name</dt><dd class="mono">_stackwatch-verify.{{ site.hostname }}</dd>
+    <dt>Record value</dt><dd class="mono">stackwatch={{ site.verify_token }}</dd>
+  </dl>
+  <p>StackWatch looks for the exact TXT record in public DNS and requires the hostname to resolve to at least one IP address, with every address public. A match demonstrates control of DNS for this hostname. Keep the TXT record in place for future checks.</p>
+  <p>After DNS verification, StackWatch sends the hostname to <a href="https://developer.mozilla.org/en-US/observatory/docs/faq" rel="noreferrer">MDN HTTP Observatory</a> for a separate header grade. The service publishes the hostname’s scan history.</p>
+  {% if checks_enabled %}
+  {% if site.check_pending() %}
+  <p class="notice notice-info" role="status">A check is pending. <a href="/sites/{{ site.id }}">Refresh results</a>.</p>
+  {% else %}
   <form action="/sites/{{ site.id }}" method="post" class="form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="button button-primary" name="action" value="check">Verify and check headers</button>
+    <button class="button button-primary" name="action" value="check">Verify DNS and check headers</button>
   </form>
+  {% endif %}
+  {% endif %}
+  {% else if site.can_remove %}
+  <p><a href="/account">Verify your alert address</a> to request a site check.</p>
   {% endif %}
   {% if site.can_remove %}
   <p><a class="button button-link" href="/sites/{{ site.id }}/remove">Remove site</a></p>

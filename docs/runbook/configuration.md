@@ -31,9 +31,11 @@ Signed-in users land on `/stack`. Until the alert address is verified, the works
 
 ## >_ Worker integrations
 
-Set `STACKWATCH_MONITORING_ENABLED=true` to enable catalog polling and matching. Mount a writable scratch volume of at least 512 MiB for `STACKWATCH_MONITORING_SCRATCH_DIR`. The Worker reads published data from `storage.googleapis.com`, `www.cisa.gov`, and `endoflife.date`.
+Set `STACKWATCH_MONITORING_ENABLED=true` on Worker to enable catalog polling and matching. Set the same flag on Web to enable **Run check now** for stack owners and editors. The button queues the stack's saved software for evaluation against the local catalog, with a five-minute cooldown per stack. Mount a writable scratch volume of at least 512 MiB for `STACKWATCH_MONITORING_SCRATCH_DIR`. The Worker reads published data from `storage.googleapis.com`, `www.cisa.gov`, and `endoflife.date`.
 
-Set `STACKWATCH_SMTP_RELAY`, `STACKWATCH_SMTP_USERNAME`, `STACKWATCH_SMTP_PASSWORD`, `STACKWATCH_SMTP_SENDER` and `STACKWATCH_WEB_ORIGIN` together to enable mail. Keep the SMTP username and password in Secrets. The mailer uses authenticated implicit TLS on TCP 465, and notification links use the HTTPS Web origin. Verify the alert delivery channel in staging against the approved SMTP relay. Set `STACKWATCH_SITE_GRADING_ENABLED=true` after setting worker egress for the fixed public DNS resolver and HTTP Observatory.
+Set `STACKWATCH_SMTP_RELAY`, `STACKWATCH_SMTP_USERNAME`, `STACKWATCH_SMTP_PASSWORD`, `STACKWATCH_SMTP_SENDER` and `STACKWATCH_WEB_ORIGIN` together to enable mail. Keep the SMTP username and password in Secrets. The mailer uses authenticated implicit TLS on TCP 465, and notification links use the HTTPS Web origin. Verify the alert delivery channel in staging against the approved SMTP relay.
+
+Set `STACKWATCH_SITE_GRADING_ENABLED=true` on Web and Worker after allowing the Worker's fixed public DNS resolver and HTTP Observatory endpoints. Web displays the DNS setup instructions even when checks are disabled.
 
 Scrape each role's internal `/metrics` endpoint. Worker metrics cover source freshness and availability, match-queue age and depth, SMTP send failures, and the most recent orphan-check outcome. The Web and Agents roles report OIDC discovery failures. Configure routing, the external heartbeat and uptime checks, and the backup and restore rehearsal in GitOps before production rollout.
 

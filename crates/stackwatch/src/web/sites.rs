@@ -23,6 +23,7 @@ use super::stack::Routes;
 struct SitesState {
     pool: PgPool,
     base: BaseUrl,
+    checks_enabled: bool,
 }
 
 impl FormOrigin for SitesState {
@@ -32,6 +33,7 @@ impl FormOrigin for SitesState {
 }
 
 pub(crate) fn routes(pool: PgPool, base: BaseUrl) -> Routes {
+    let checks_enabled = std::env::var("STACKWATCH_SITE_GRADING_ENABLED").as_deref() == Ok("true");
     Routes::new()
         .route(Access::SignedIn, "/sites", get(index))
         .route(
@@ -51,7 +53,11 @@ pub(crate) fn routes(pool: PgPool, base: BaseUrl) -> Routes {
                 .post(remove)
                 .layer(DefaultBodyLimit::max(4096)),
         )
-        .with_state(SitesState { pool, base })
+        .with_state(SitesState {
+            pool,
+            base,
+            checks_enabled,
+        })
 }
 
 #[derive(FromRow)]
@@ -68,14 +74,22 @@ struct Site {
 impl Site {
     fn status(&self) -> &'static str {
         match self.state.as_str() {
-            "queued" => "Queued",
-            "checking" => "Checking",
-            "ready" => "Verified",
-            "lapsed" => "We could not verify this site.",
-            "failed" => "The header check failed.",
-            "pending" if self.verification_attempted => "We could not verify this site.",
-            _ => "Needs verification",
+            "queued" => "Check queued",
+            "checking" => "Checking DNS and headers",
+            "ready" => "DNS control verified",
+            "lapsed" => "DNS verification lapsed",
+            "failed" => "DNS control verified. Header check failed.",
+            "pending" if self.verification_attempted => "DNS verification unsuccessful",
+            _ => "Needs DNS verification",
         }
+    }
+
+    fn check_pending(&self) -> bool {
+        matches!(self.state.as_str(), "queued" | "checking")
+    }
+
+    fn verification_needs_attention(&self) -> bool {
+        self.state == "lapsed" || (self.state == "pending" && self.verification_attempted)
     }
 }
 
@@ -103,6 +117,7 @@ struct StackChoice {
 struct Index {
     layout: Layout,
     sites: Vec<Site>,
+    checks_enabled: bool,
 }
 
 #[derive(Template)]
@@ -122,6 +137,7 @@ struct Detail {
     scan: Option<Scan>,
     csrf: String,
     can_check: bool,
+    checks_enabled: bool,
 }
 
 #[derive(Template)]
@@ -159,6 +175,7 @@ async fn index(
     Ok(render(&Index {
         layout: Layout::signed_in("Sites", "/sites"),
         sites,
+        checks_enabled: state.checks_enabled,
     }))
 }
 
@@ -277,6 +294,7 @@ async fn detail(
         site,
         scan,
         can_check,
+        checks_enabled: state.checks_enabled,
         csrf: form_token(&session).await.map_err(|_| AppError::Internal)?,
     }))
 }
@@ -376,12 +394,16 @@ async fn request(
     if form.action != "check" || !can_request(&mut tx, principal, id).await? {
         return Err(AppError::Forbidden);
     }
+    let path = format!("/sites/{id}");
+    if !state.checks_enabled {
+        return Ok(Redirect::to(&path).into_response());
+    }
     query("UPDATE app.site SET state='queued', next_scan_at=pg_catalog.now()
            WHERE id=$1 AND state NOT IN ('queued','checking') AND
              (last_verified_check_at IS NULL OR last_verified_check_at <= pg_catalog.now()-interval '60 seconds')")
         .bind(id).execute(tx.connection()).await.map_err(|_| AppError::Internal)?;
     tx.commit().await.map_err(|_| AppError::Internal)?;
-    Ok(Redirect::to(&format!("/sites/{id}")).into_response())
+    Ok(Redirect::to(&path).into_response())
 }
 
 fn render(page: &impl Template) -> Response {

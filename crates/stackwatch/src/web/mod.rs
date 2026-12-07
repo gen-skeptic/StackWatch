@@ -12,6 +12,7 @@ pub(crate) mod account;
 pub(crate) mod admin_console;
 pub mod authz;
 pub mod client_ip;
+pub(crate) mod dashboard;
 pub mod errors;
 pub(crate) mod findings;
 pub mod headers;

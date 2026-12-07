@@ -8,6 +8,7 @@ use super::PublicState;
 use crate::assets;
 use crate::web::account::{self, DeletionConfig};
 use crate::web::authz::Access;
+use crate::web::dashboard;
 use crate::web::findings;
 use crate::web::login::{self, LoginState};
 use crate::web::oidc::CALLBACK_PATH;
@@ -43,6 +44,7 @@ pub(crate) fn app_with_login(
         login.oidc.clone(),
         deletion,
     );
+    let dashboard_routes = dashboard::routes(database.clone());
     let finding_routes = findings::routes(database.clone(), state.public_base_url.clone());
     let site_routes = sites::routes(database.clone(), state.public_base_url.clone());
     let workspace_routes = workspace::routes(WorkspaceState::new(
@@ -69,6 +71,7 @@ pub(crate) fn app_with_login(
         .route(Access::SignedIn, "/logout", post(login::logout))
         .with_state(login)
         .merge(account_routes)
+        .merge(dashboard_routes)
         .merge(finding_routes)
         .merge(site_routes)
         .merge(workspace_routes)
