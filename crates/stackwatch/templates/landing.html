@@ -2,29 +2,31 @@
 {% block main %}
 <div class="landing">
 <section class="hero stack-list" aria-labelledby="hero-title">
-<h1 id="hero-title">Get notified on all your vulnerabilities <em>in real time</em> from one place.</h1>
-<p class="lead">StackWatch will monitor the software versions you list against public vulnerability and end-of-life sources, so you can see what needs attention.</p>
-{% if signin_available %}
-<p class="notice notice-info"><strong class="word">In development</strong> Software monitoring and email alerts are planned for a later release.</p>
-{% else %}
-<p class="notice notice-info"><strong class="word">In development</strong> Account enrollment and email alerts are planned for a later release.</p>
+<div class="hero-brand">
+  <img class="hero-logo hero-logo-dark" src="/static/{{ layout.logo_dark() }}" width="1168" height="272" alt="StackWatch">
+  <img class="hero-logo hero-logo-light" src="/static/{{ layout.logo_light() }}" width="1168" height="272" alt="StackWatch">
+</div>
+<h1 id="hero-title">Know what’s running <em>in your stack.</em></h1>
+<p class="lead">Track software versions, preview changes from manifest imports, and review public vulnerability and end-of-life findings when monitoring is enabled.</p>
+{% if !signin_available %}
+<p class="notice notice-info">Sign-in is currently unavailable on this instance.</p>
 {% endif %}
 <nav class="actions" aria-label="On this page">
   {% if signin_available %}
   <a class="button button-primary" href="/login">Sign in or create an account</a>
   {% endif %}
-  <a class="button {% if signin_available %}button-link{% else %}button-primary{% endif %}" href="#how-it-works">How it will work</a>
+  <a class="button {% if signin_available %}button-link{% else %}button-primary{% endif %}" href="#how-it-works">How it works</a>
   <a class="button button-link" href="#data-sources">About the data</a>
 </nav>
 </section>
 
 <section class="stack-list" aria-labelledby="how-it-works">
-  <div class="section-heading"><h2 id="how-it-works"><span class="prompt" aria-hidden="true">&gt;_</span> How it will work</h2></div>
-  <p>Planned ways to create an account include GitHub, Google, Microsoft, or an email address and password.</p>
+  <div class="section-heading"><h2 id="how-it-works"><span class="prompt" aria-hidden="true">&gt;_</span> How it works</h2></div>
+  {% if signin_available %}<p>Sign-in options include GitHub, Google, Microsoft, or an email address and password.</p>{% endif %}
   <ol class="steps cols-3" role="list">
-    <li><h3>List what you run</h3><p>Enter software names and versions by hand or paste a supported package or Compose manifest.</p></li>
-    <li><h3>Check public sources</h3><p>StackWatch will match your list on its own servers. Each finding will show the source and what it says about your version.</p></li>
-    <li><h3>Get an alert</h3><p>When a tracked status changes, a short email will tell you how many findings need attention. The details will stay in StackWatch.</p></li>
+    <li><h3>List what you run</h3><p>Add software by hand or preview an import from Docker Compose, Kubernetes, or npm.</p></li>
+    <li><h3>Review findings</h3><p>When monitoring is enabled, StackWatch matches your inventory on its own servers and shows the sources for its findings.</p></li>
+    <li><h3>Choose how to get alerts</h3><p>Verify your alert address and choose immediate emails or a digest. Email delivery depends on the instance’s configuration.</p></li>
   </ol>
 </section>
 
@@ -39,7 +41,7 @@
 </section>
 
 <section class="stack-list" aria-labelledby="data-sources">
-  <div class="section-heading"><h2 id="data-sources"><span class="prompt" aria-hidden="true">&gt;_</span> Where the data will come from</h2></div>
+  <div class="section-heading"><h2 id="data-sources"><span class="prompt" aria-hidden="true">&gt;_</span> Data sources</h2></div>
   <div class="table-wrap" role="region" aria-labelledby="data-sources" tabindex="0">
     <table class="table">
       <thead><tr><th scope="col">Source</th><th scope="col">What it covers</th></tr></thead>
@@ -55,7 +57,7 @@
 </section>
 
 <section class="stack-list" aria-labelledby="data-storage">
-  <div class="section-heading"><h2 id="data-storage"><span class="prompt" aria-hidden="true">&gt;_</span> What StackWatch will store</h2></div>
+  <div class="section-heading"><h2 id="data-storage"><span class="prompt" aria-hidden="true">&gt;_</span> What StackWatch stores</h2></div>
   <ul>
     <li>An account identifier and display name.</li>
     <li>Software names and versions from the lists or manifests you submit.</li>

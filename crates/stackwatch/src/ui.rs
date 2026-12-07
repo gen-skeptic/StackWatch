@@ -83,6 +83,14 @@ impl Layout {
         crate::assets::ICON_SVG_FILE
     }
 
+    pub fn logo_dark(&self) -> &'static str {
+        crate::assets::LOGO_DARK_FILE
+    }
+
+    pub fn logo_light(&self) -> &'static str {
+        crate::assets::LOGO_LIGHT_FILE
+    }
+
     pub fn icon_32(&self) -> &'static str {
         crate::assets::ICON_32_FILE
     }
@@ -199,13 +207,19 @@ mod tests {
         assert!(html.contains(r#"<nav class="actions" aria-label="On this page">"#));
         assert!(html.contains(r#"<main id="main" tabindex="-1""#));
         assert!(html.contains("<title>Software vulnerability monitoring | StackWatch</title>"));
-        assert!(html.contains(
-            r#"<h1 id="hero-title">Get notified on all your vulnerabilities <em>in real time</em> from one place.</h1>"#
-        ));
         assert!(
-            html.contains("Account enrollment and email alerts are planned for a later release.")
+            html.contains(
+                r#"<h1 id="hero-title">Know what’s running <em>in your stack.</em></h1>"#
+            )
         );
-        assert!(html.contains("GitHub, Google, Microsoft, or an email address and password."));
+        assert!(html.contains("Sign-in is currently unavailable on this instance."));
+        assert!(!html.contains("href=\"/login\""));
+        for logo in [
+            crate::assets::LOGO_DARK_FILE,
+            crate::assets::LOGO_LIGHT_FILE,
+        ] {
+            assert!(html.contains(&format!(r#"src="/static/{logo}""#)));
+        }
         assert!(html.contains("href=\"#how-it-works\""));
         assert!(html.contains("href=\"#data-sources\""));
         assert!(html.contains(&format!(

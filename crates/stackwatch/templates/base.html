@@ -18,17 +18,22 @@
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
-<header class="site-header"><div class="container"><a class="brand" href="{{ layout.home_href() }}"><span class="prompt" aria-hidden="true">&gt;_</span>StackWatch{% if layout.is_admin() %}<span class="admin-tag">Admin</span>{% endif %}</a>
+<header class="site-header"><div class="container">
+<a class="brand" href="{{ layout.home_href() }}">
+  <img class="brand-mark" src="/static/{{ layout.icon_svg() }}" width="36" height="36" alt="">
+  <span>StackWatch</span>{% if layout.is_admin() %}<span class="admin-tag">Admin</span>{% endif %}
+</a>
 {% let nav_items = layout.nav_items() %}
 {% if !nav_items.is_empty() %}
 <nav class="site-nav" aria-label="Main"><ul>
 {% for item in nav_items %}<li><a href="{{ item.href }}"{% if item.agents %} class="nav-agents"{% endif %}{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
 {% endfor %}</ul></nav>
-{% endif %}</div></header>
+{% endif %}
 {% if layout.installable %}
-<div class="container actions" hidden><label for="stackwatch-theme">Theme</label>
+<div class="theme-control" hidden><label for="stackwatch-theme">Theme</label>
 <select id="stackwatch-theme"><option value="device">Match my device</option><option value="mocha">Mocha</option><option value="latte">Latte</option></select></div>
 {% endif %}
+</div></header>
 <main id="main" tabindex="-1" class="container">
 {% block main %}{% endblock %}
 </main>
