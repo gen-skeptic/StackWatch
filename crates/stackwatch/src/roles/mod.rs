@@ -232,7 +232,9 @@ pub async fn run(
                     base: state.public_base_url.clone(),
                     limiter: LoginLimiter::default(),
                 };
-                serve::app_with_login(state, login, database.clone(), c.deletion)
+                let finding_ai = crate::finding_ai::Key::from_env()
+                    .map_err(|_| io::Error::other("Invalid STACKWATCH_AI_JOB_KEY"))?;
+                serve::app_with_login(state, login, database.clone(), c.deletion, finding_ai)
             } else {
                 serve::app(state)
             };
@@ -282,6 +284,12 @@ pub async fn run(
             )
         }
         Config::Worker(c) => {
+            crate::worker_egress::validate().map_err(|error| {
+                tracing::error!(target: crate::logging::TARGET, event = "worker_egress_configuration_invalid");
+                io::Error::other(error)
+            })?;
+            let finding_ai = crate::finding_ai::Key::from_env()
+                .map_err(|_| io::Error::other("Invalid STACKWATCH_AI_JOB_KEY"))?;
             let database = serving_pool(c.common.database_url);
             background.spawn(worker::run(database.clone()));
             if let Some(mailer) = c.mailer {
@@ -290,6 +298,7 @@ pub async fn run(
             if c.site_grading {
                 background.spawn(crate::site_grading::run(database.clone()));
             }
+            background.spawn(crate::finding_ai::run(database.clone(), finding_ai));
             (
                 Role::Worker,
                 None,

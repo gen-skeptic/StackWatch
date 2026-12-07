@@ -36,6 +36,7 @@ pub(crate) fn app_with_login(
     login: LoginState,
     database: PgPool,
     deletion: Option<DeletionConfig>,
+    finding_ai: Option<crate::finding_ai::Key>,
 ) -> HardenedRouter {
     let sessions = login.sessions.clone();
     let account_routes = account::routes(
@@ -45,7 +46,8 @@ pub(crate) fn app_with_login(
         deletion,
     );
     let dashboard_routes = dashboard::routes(database.clone());
-    let finding_routes = findings::routes(database.clone(), state.public_base_url.clone());
+    let finding_routes =
+        findings::routes(database.clone(), state.public_base_url.clone(), finding_ai);
     let site_routes = sites::routes(database.clone(), state.public_base_url.clone());
     let workspace_routes = workspace::routes(WorkspaceState::new(
         database,

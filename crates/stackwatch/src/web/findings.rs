@@ -1,17 +1,19 @@
 use askama::Template;
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::{FromRow, PgPool, query, query_as};
 use time::OffsetDateTime;
 use tower_sessions::Session;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::config::BaseUrl;
 use crate::database::tenant::WebTransaction;
+use crate::finding_ai::{self, EnqueueOutcome, Explanation, Facts, Key};
 use crate::ui::{self, Layout};
 
 use super::authz::{Access, Principal};
@@ -24,6 +26,7 @@ use super::stack::Routes;
 struct FindingsState {
     pool: PgPool,
     base: BaseUrl,
+    ai_key: Option<Key>,
 }
 
 impl FormOrigin for FindingsState {
@@ -32,7 +35,7 @@ impl FormOrigin for FindingsState {
     }
 }
 
-pub(crate) fn routes(pool: PgPool, base: BaseUrl) -> Routes {
+pub(crate) fn routes(pool: PgPool, base: BaseUrl, ai_key: Option<Key>) -> Routes {
     Routes::new()
         .route(Access::SignedIn, "/findings", get(index))
         .route(
@@ -42,8 +45,13 @@ pub(crate) fn routes(pool: PgPool, base: BaseUrl) -> Routes {
                 .post(acknowledge)
                 .layer(DefaultBodyLimit::max(4096)),
         )
+        .route(
+            Access::SignedIn,
+            "/findings/{id}/explain",
+            post(explain).layer(DefaultBodyLimit::max(4096)),
+        )
         .route(Access::Public, "/about-data", get(about))
-        .with_state(FindingsState { pool, base })
+        .with_state(FindingsState { pool, base, ai_key })
 }
 
 #[derive(FromRow)]
@@ -73,13 +81,9 @@ impl Finding {
             "vuln" => "Known vulnerability",
             "eol"
                 if self.evidence["status"].as_str() != Some("eol_reached")
-                    && self.evidence["eol_date"].as_str().is_some_and(|date| {
-                        time::Date::parse(
-                            date,
-                            &time::macros::format_description!("[year]-[month]-[day]"),
-                        )
-                        .is_ok_and(|date| date > OffsetDateTime::now_utc().date())
-                    }) =>
+                    && self
+                        .eol_date()
+                        .is_some_and(|date| date > OffsetDateTime::now_utc().date()) =>
             {
                 "End of life soon"
             }
@@ -116,6 +120,63 @@ impl Finding {
     fn note_required(&self) -> bool {
         matches!(self.kind.as_str(), "malware" | "kev")
     }
+
+    fn public_facts(&self) -> Option<Facts> {
+        let (category, source, advisory) = match (self.kind.as_str(), self.source()) {
+            ("kev", "CISA KEV") => ("kev", "CISA KEV", self.advisory()?),
+            ("vuln", "OSV") => ("vuln", "OSV", self.advisory()?),
+            ("malware", "OSV") => ("malware", "OSV", self.advisory()?),
+            ("eol", "endoflife.date") => {
+                let (product, cycle) = self.subject_key.strip_prefix("eol:")?.split_once(':')?;
+                if !public_identifier(product) || !public_identifier(cycle) {
+                    return None;
+                }
+                let release = match self.eol_date() {
+                    Some(date) => format!("{product} release {cycle} (end of life: {date})"),
+                    None => format!("{product} release {cycle}"),
+                };
+                if release.len() > 160 {
+                    return None;
+                }
+                ("eol", "endoflife.date", release)
+            }
+            _ => return None,
+        };
+        Some(Facts {
+            category: category.into(),
+            advisory,
+            source: source.into(),
+            title: self.evidence["title"]
+                .as_str()
+                .map(str::trim)
+                .filter(|title| Facts::valid_title(title))
+                .map(str::to_owned),
+        })
+    }
+
+    fn advisory(&self) -> Option<String> {
+        let id = self.evidence["advisory_id"].as_str()?;
+        public_identifier(id).then(|| id.to_owned())
+    }
+
+    fn eol_date(&self) -> Option<time::Date> {
+        time::Date::parse(
+            self.evidence["eol_date"].as_str()?,
+            &time::macros::format_description!("[year]-[month]-[day]"),
+        )
+        .ok()
+    }
+}
+
+fn public_identifier(value: &str) -> bool {
+    value.len() <= 100
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b':'))
 }
 
 const SELECT: &str = "SELECT f.id, f.kind, f.state, f.confidence, f.subject_key, f.evidence,
@@ -152,12 +213,101 @@ async fn detail(
     let id = id.parse().map_err(|_| AppError::NotFound)?;
     let mut tx = begin(&state, principal).await?;
     let finding = by_id(&mut tx, id).await?;
+    let explanation = explanation_view(&state, &mut tx, &finding).await?;
     tx.commit().await.map_err(|_| AppError::Internal)?;
     let csrf = form_token(&session).await.map_err(|_| AppError::Internal)?;
     Ok(render(&Detail {
         layout: Layout::signed_in("Finding", "/findings"),
         finding,
         csrf,
+        error: None,
+        explanation,
+    }))
+}
+
+#[derive(Deserialize)]
+struct ExplainForm {
+    openrouter_key: String,
+    model: String,
+}
+
+async fn explain(
+    State(state): State<FindingsState>,
+    principal: Principal,
+    Path(id): Path<String>,
+    session: Session,
+    ProtectedForm(form): ProtectedForm<ExplainForm>,
+) -> Result<Response, AppError> {
+    let api_key = Zeroizing::new(form.openrouter_key);
+    let key = state.ai_key.as_ref().ok_or(AppError::NotFound)?;
+    let id = id.parse().map_err(|_| AppError::NotFound)?;
+    let user = principal.user_id().ok_or(AppError::NotFound)?;
+    let mut tx = begin(&state, principal).await?;
+    let finding = by_id(&mut tx, id).await?;
+    let facts = finding.public_facts().ok_or(AppError::NotFound)?;
+    let outcome = finding_ai::enqueue(
+        tx.connection(),
+        key,
+        user.0,
+        id,
+        &api_key,
+        &form.model,
+        &facts,
+    )
+    .await
+    .map_err(|_| AppError::Internal)?;
+    drop(api_key);
+    let (status, message) = match outcome {
+        EnqueueOutcome::Queued => {
+            tx.commit().await.map_err(|_| AppError::Internal)?;
+            return Ok(Redirect::to(&format!("/findings/{id}#explanation")).into_response());
+        }
+        EnqueueOutcome::Forbidden => return Err(AppError::NotFound),
+        EnqueueOutcome::Busy => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Wait for any pending explanation to finish and try again in a minute.",
+        ),
+        EnqueueOutcome::InvalidKey => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Enter a valid OpenRouter API key.",
+        ),
+        EnqueueOutcome::InvalidModel => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Enter an OpenRouter model ID in the form provider/model.",
+        ),
+    };
+    let mut explanation = explanation_view(&state, &mut tx, &finding).await?;
+    tx.commit().await.map_err(|_| AppError::Internal)?;
+    if let Some(view) = &mut explanation {
+        view.error = Some(message);
+    }
+    let csrf = form_token(&session).await.map_err(|_| AppError::Internal)?;
+    let response = render(&Detail {
+        layout: Layout::signed_in("Finding", "/findings"),
+        finding,
+        csrf,
+        error: None,
+        explanation,
+    });
+    Ok(super::errors::deliberate_error(
+        (status, response).into_response(),
+    ))
+}
+
+async fn explanation_view(
+    state: &FindingsState,
+    tx: &mut WebTransaction,
+    finding: &Finding,
+) -> Result<Option<ExplanationView>, AppError> {
+    let Some(facts) = finding.public_facts().filter(|_| state.ai_key.is_some()) else {
+        return Ok(None);
+    };
+    let latest = finding_ai::latest(tx.connection(), finding.id)
+        .await
+        .map_err(|_| AppError::Internal)?;
+    Ok(Some(ExplanationView {
+        facts,
+        latest,
         error: None,
     }))
 }
@@ -191,11 +341,13 @@ async fn acknowledge(
             || note.chars().any(char::is_control))
     {
         let csrf = form_token(&session).await.map_err(|_| AppError::Internal)?;
+        let explanation = explanation_view(&state, &mut tx, &finding).await?;
         let response = render(&Detail {
             layout: Layout::signed_in("Finding", "/findings"),
             finding,
             csrf,
             error: Some("Enter a short note to acknowledge this finding."),
+            explanation,
         });
         return Ok(super::errors::deliberate_error(
             (axum::http::StatusCode::UNPROCESSABLE_ENTITY, response).into_response(),
@@ -267,6 +419,21 @@ struct Detail {
     finding: Finding,
     csrf: String,
     error: Option<&'static str>,
+    explanation: Option<ExplanationView>,
+}
+
+struct ExplanationView {
+    facts: Facts,
+    latest: Option<Explanation>,
+    error: Option<&'static str>,
+}
+
+impl ExplanationView {
+    fn pending(&self) -> bool {
+        self.latest
+            .as_ref()
+            .is_some_and(|job| matches!(job.status.as_str(), "queued" | "running"))
+    }
 }
 
 #[derive(Template)]

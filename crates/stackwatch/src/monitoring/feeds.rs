@@ -21,7 +21,8 @@ const OSV_INDEX_LIMIT: usize = 4 * 1024 * 1024;
 const OSV_ARCHIVE_LIMIT: usize = 384 * 1024 * 1024;
 const OSV_RECORD_LIMIT: usize = 2 * 1024 * 1024;
 const OSV_EXPANDED_LIMIT: usize = 1536 * 1024 * 1024;
-const OSV_ENTRY_LIMIT: usize = 200_000;
+// The npm feed exceeded 234,000 entries in the December 2026 bootstrap.
+const OSV_ENTRY_LIMIT: usize = 300_000;
 const MAX_INCREMENTAL_RECORDS: usize = 1024;
 
 pub(super) struct Client {
@@ -34,20 +35,29 @@ pub(super) struct Client {
 
 impl Client {
     pub(super) fn production(scratch: PathBuf) -> Result<Self> {
+        let builder =
+            crate::worker_egress::configure(reqwest::Client::builder()).map_err(|_| Error::Http)?;
         Self::new(
             scratch,
             "https://storage.googleapis.com/osv-vulnerabilities/",
             "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
             "https://endoflife.date/api/v1/products/full",
+            builder,
         )
     }
 
-    fn new(scratch: PathBuf, osv: &str, kev: &str, eol: &str) -> Result<Self> {
+    fn new(
+        scratch: PathBuf,
+        osv: &str,
+        kev: &str,
+        eol: &str,
+        builder: reqwest::ClientBuilder,
+    ) -> Result<Self> {
         let osv = Url::parse(osv).map_err(|_| Error::Invalid)?;
         let kev = Url::parse(kev).map_err(|_| Error::Invalid)?;
         let eol = Url::parse(eol).map_err(|_| Error::Invalid)?;
         let eol_origin = eol.origin();
-        let http = reqwest::Client::builder()
+        let http = builder
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
                 if attempt.previous().len() <= 3
                     && attempt.url().origin() == eol_origin
@@ -437,12 +447,19 @@ fn source_license(id: &str) -> Option<&'static str> {
 }
 
 pub(super) fn normalize_package(ecosystem: Ecosystem, name: &str) -> Option<String> {
-    if !bounded_text(name, 512)
-        || !name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(byte, b'-' | b'_' | b'.' | b'/' | b'@' | b'~' | b'+')
-        })
-    {
+    if !bounded_text(name, 512) {
+        return None;
+    }
+    // The Go feed contains a repository URL where OSV expects a module path.
+    // Preserve the module identity so that a go.mod import can match it.
+    let name = match name.strip_prefix("https://") {
+        Some(path) if ecosystem == Ecosystem::Go => go_repository_module(path)?,
+        _ => name,
+    };
+    if !name.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'_' | b'.' | b'/' | b'@' | b'~' | b'+')
+    }) {
         return None;
     }
     if ecosystem != Ecosystem::Pypi {
@@ -465,6 +482,30 @@ pub(super) fn normalize_package(ecosystem: Ecosystem, name: &str) -> Option<Stri
         }
     }
     Some(normalized)
+}
+
+fn go_repository_module(path: &str) -> Option<&str> {
+    let (domain, module) = path.split_once('/')?;
+    let valid_domain = domain.contains('.')
+        && domain.len() <= 253
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        });
+    let valid_module = module.split('/').all(|part| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && !part.ends_with('.')
+            && part.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
+            })
+    });
+    (valid_domain && valid_module).then_some(path)
 }
 
 #[derive(Deserialize)]
@@ -500,6 +541,14 @@ impl OsvInput {
                 continue;
             };
             if package.ecosystem != ecosystem.osv_name() {
+                continue;
+            }
+            // This advisory also lists its Maven artifact under npm. Its npm
+            // package entry remains eligible for matching.
+            if ecosystem == Ecosystem::Npm
+                && self.id == "GHSA-282f-qqgm-c34q"
+                && package.name == "org.webjars.npm:json-pointer"
+            {
                 continue;
             }
             let key = if package.name == "*" {
@@ -725,6 +774,51 @@ mod tests {
     }"#;
 
     #[test]
+    fn go_repository_url_matches_the_module_path() {
+        let record: OsvInput = json(
+            br#"{
+                "id":"GHSA-example","modified":"2026-12-01T12:00:00Z",
+                "affected":[{"package":{"ecosystem":"Go","name":"https://github.com/example/module"},
+                             "versions":["v1.0.0"]}]
+            }"#,
+        )
+        .unwrap();
+        let record = record.normalized(Ecosystem::Go).unwrap().unwrap();
+        assert!(record.affected.contains_key("github.com/example/module"));
+        for malformed in [
+            "http://github.com/example/module",
+            "https://user@github.com/example/module",
+            "https://github.com:443/example/module",
+            "https://github.com/example//module",
+            "https://github.com/example/../module",
+            "https://github.com/example/module?query",
+        ] {
+            assert!(normalize_package(Ecosystem::Go, malformed).is_none());
+        }
+        assert!(normalize_package(Ecosystem::Npm, "https://github.com/example/module").is_none());
+    }
+
+    #[test]
+    fn known_mislabelled_maven_coordinate_keeps_the_npm_package() {
+        let fixture = r#"{
+            "id":"GHSA-282f-qqgm-c34q","modified":"2026-12-01T12:00:00Z",
+            "affected":[{"package":{"ecosystem":"npm","name":"jsonpointer"},"versions":["1.0.0"]},
+                        {"package":{"ecosystem":"npm","name":"org.webjars.npm:json-pointer"}}]
+        }"#;
+        let record: OsvInput = json(fixture.as_bytes()).unwrap();
+        let record = record.normalized(Ecosystem::Npm).unwrap().unwrap();
+        assert_eq!(record.affected.len(), 1);
+        assert!(record.affected.contains_key("jsonpointer"));
+
+        let unrelated = fixture.replace("GHSA-282f-qqgm-c34q", "GHSA-example");
+        let record: OsvInput = json(unrelated.as_bytes()).unwrap();
+        assert!(matches!(
+            record.normalized(Ecosystem::Npm),
+            Err(Error::Invalid)
+        ));
+    }
+
+    #[test]
     fn reads_bounded_zip_and_normalizes_package_names() {
         let file = tempfile::tempfile().unwrap();
         let mut zip = zip::ZipWriter::new(file);
@@ -804,7 +898,14 @@ mod tests {
             }
         });
         let base = format!("http://{addr}/");
-        let client = Client::new(std::env::temp_dir(), &base, &base, &base).unwrap();
+        let client = Client::new(
+            std::env::temp_dir(),
+            &base,
+            &base,
+            &base,
+            reqwest::Client::builder().no_proxy(),
+        )
+        .unwrap();
         assert!(matches!(
             client.kev(Some("Tue, 01 Dec 2026 12:00:00 GMT")).await,
             Ok(Snapshot::Unchanged)
