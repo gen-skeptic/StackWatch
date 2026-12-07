@@ -527,13 +527,32 @@ async fn exercise_workspace(app: &HardenedRouter, cookie: &str, second_device: &
 async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &str, csrf: &str) {
     let compose = "services:\n  app:\n    image: nginx:1.26\n  db:\n    image: postgres:17";
     let kubernetes = "kind: Deployment\nspec:\n  template:\n    spec:\n      containers: [{image: redis:7.4}]\n---\nkind: Secret\ndata: {private: synthetic-manifest-secret}";
+    let device = r#"{
+        "id":"fixture-laptop","name":"Fixture laptop",
+        "os":{"name":"Arch Linux","kernel":"6.18.1-arch1-1"},
+        "packages":[{"name":"fixture-package","version":"1:1.2.3-4","manager":"pacman"}],
+        "versions":[],"workloads":[],"notes":["synthetic-manifest-secret"]
+    }"#;
     let upload = format!(
         "name=\"file\"; filename=\"docker-compose.prod.yml\"\r\nContent-Type: text/yaml\r\n\r\n{compose}"
     );
     let paste = format!("name=\"paste\"\r\n\r\n{kubernetes}");
+    let device_upload = format!(
+        "name=\"file\"; filename=\"laptop.json\"\r\nContent-Type: application/json\r\n\r\n{device}"
+    );
     for (kind, input, expected) in [
         ("compose", upload, &["nginx", "postgres"][..]),
         ("kubernetes", paste, &["redis"][..]),
+        (
+            "device",
+            device_upload,
+            &[
+                "Arch Linux",
+                "6.18.1-arch1-1",
+                "fixture-package",
+                "1:1.2.3-4",
+            ][..],
+        ),
     ] {
         let body = format!(
             "--fixture\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{csrf}\r\n\
@@ -556,9 +575,9 @@ async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &s
         let html = String::from_utf8_lossy(&preview.body);
         assert!(!html.contains("synthetic-manifest-secret"));
         let before = browser_request(app, Method::GET, stack, Some(cookie)).await;
-        for image in expected {
-            assert!(html.contains(image));
-            assert!(!String::from_utf8_lossy(&before.body).contains(image));
+        for entry in expected {
+            assert!(html.contains(entry));
+            assert!(!String::from_utf8_lossy(&before.body).contains(entry));
         }
         confirm_inventory_preview(
             app,
@@ -569,8 +588,8 @@ async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &s
         )
         .await;
         let after = browser_request(app, Method::GET, stack, Some(cookie)).await;
-        for image in expected {
-            assert!(String::from_utf8_lossy(&after.body).contains(image));
+        for entry in expected {
+            assert!(String::from_utf8_lossy(&after.body).contains(entry));
         }
     }
 }
@@ -725,7 +744,20 @@ async fn exercise_account(app: &HardenedRouter, cookie: &str, admin: &PgPool) ->
         .iter()
         .map(|item| item["version_spec"].as_str().unwrap())
         .collect();
-    assert_eq!(versions, ["1.2.3", "1.26", "17", "3.5.0", "7.4"].into());
+    assert_eq!(
+        versions,
+        [
+            "1.2.3",
+            "1.26",
+            "17",
+            "1:1.2.3-4",
+            "3.5.0",
+            "6.18.1-arch1-1",
+            "7.4",
+            "Version unreported",
+        ]
+        .into(),
+    );
     assert_eq!(json["sites"], json!([]));
     Ok(())
 }

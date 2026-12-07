@@ -50,11 +50,36 @@ pub(super) fn routes(routes: Routes<WorkspaceState>) -> Routes<WorkspaceState> {
 
 #[derive(Template)]
 #[template(path = "stack-import-form.html")]
-struct ImportPage {
+struct ImportPage<'a> {
     layout: Layout,
-    stack: Stack,
-    csrf: String,
+    stack: &'a Stack,
+    csrf: &'a str,
+    format: &'a str,
+    label: &'a str,
     error: Option<&'static str>,
+}
+
+impl<'a> ImportPage<'a> {
+    fn new(stack: &'a Stack, csrf: &'a str) -> Self {
+        Self {
+            layout: layout("Import software"),
+            stack,
+            csrf,
+            format: "",
+            label: "",
+            error: None,
+        }
+    }
+
+    fn with_error(self, status: StatusCode, message: &'static str) -> Response {
+        form_error(
+            status,
+            &Self {
+                error: Some(message),
+                ..self
+            },
+        )
+    }
 }
 
 async fn import_form(
@@ -65,18 +90,12 @@ async fn import_form(
 ) -> Result<Response, AppError> {
     let (tx, stack) = editable_stack(&state, principal, &id).await?;
     db(tx.commit().await)?;
-    Ok(render(&ImportPage {
-        layout: layout("Import software"),
-        stack: stack.stack,
-        csrf: csrf_token(&session).await?,
-        error: None,
-    }))
+    let csrf = csrf_token(&session).await?;
+    Ok(render(&ImportPage::new(&stack.stack, &csrf)))
 }
 
 struct ImportUpload {
-    content: Vec<u8>,
-    kind: ImportKind,
-    label: String,
+    fields: UploadFields,
     csrf: String,
     permit: SemaphorePermit<'static>,
 }
@@ -97,51 +116,18 @@ impl FromRequest<WorkspaceState> for ImportUpload {
         let permit = IMPORT_PARSES.try_acquire().map_err(|_| {
             (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "5")]).into_response()
         })?;
-        let fields = timeout(FORM_TRANSFER_DEADLINE, read_upload(request, state))
+        let mut fields = timeout(FORM_TRANSFER_DEADLINE, read_upload(request, state))
             .await
             .map_err(|_| StatusCode::REQUEST_TIMEOUT.into_response())??;
         let csrf = fields
             .csrf
+            .take()
             .ok_or_else(|| AppError::Forbidden.into_response())?;
         if !bool::from(expected.as_bytes().ct_eq(csrf.as_bytes())) {
             return Err(AppError::Forbidden.into_response());
         }
-        let kind = match fields.format.as_deref() {
-            Some("package") => ImportKind::Package,
-            Some("lockfile") => ImportKind::Lockfile,
-            Some("compose") => ImportKind::Compose,
-            Some("kubernetes") => ImportKind::Kubernetes,
-            _ => {
-                return Err(upload_error(
-                    "Choose the format of the file you want to import.",
-                ));
-            }
-        };
-        let label = fields.label.unwrap_or_default().trim().to_owned();
-        if !valid_text(&label, 60) {
-            return Err(upload_error("Enter an import label of 1 to 60 characters."));
-        }
-        let paste = fields
-            .paste
-            .filter(|bytes| !bytes.iter().all(u8::is_ascii_whitespace));
-        let content = match (paste, fields.file) {
-            (Some(bytes), None) => bytes,
-            (None, Some((filename, bytes))) if kind.accepts_filename(&filename) => bytes,
-            (None, Some(_)) => {
-                return Err(upload_error(
-                    "Choose a file that matches the selected format.",
-                ));
-            }
-            _ => {
-                return Err(upload_error(
-                    "Choose a file to upload or paste its contents.",
-                ));
-            }
-        };
         Ok(Self {
-            content,
-            kind,
-            label,
+            fields,
             csrf,
             permit,
         })
@@ -242,12 +228,66 @@ async fn import_preview(
     let (tx, stack) = editable_stack(&state, principal, &id).await?;
     db(tx.commit().await)?;
     let ImportUpload {
-        content,
-        kind,
-        label,
+        fields,
         csrf,
         permit,
     } = upload;
+    let format = fields.format.as_deref().unwrap_or_default();
+    let label = fields.label.as_deref().unwrap_or_default().trim();
+    let form = ImportPage {
+        format,
+        label,
+        ..ImportPage::new(&stack.stack, &csrf)
+    };
+    let status = StatusCode::UNPROCESSABLE_ENTITY;
+    let kind = match format {
+        "package" => ImportKind::Package,
+        "lockfile" => ImportKind::Lockfile,
+        "compose" => ImportKind::Compose,
+        "kubernetes" => ImportKind::Kubernetes,
+        "device" => ImportKind::Device,
+        _ => {
+            return Ok(form.with_error(status, "Choose the format of the file you want to import."));
+        }
+    };
+    if !valid_text(label, 60) {
+        return Ok(form.with_error(status, "Enter an import label of 1 to 60 characters."));
+    }
+    let paste = fields
+        .paste
+        .filter(|bytes| !bytes.iter().all(u8::is_ascii_whitespace));
+    let content = match (paste, fields.file) {
+        (Some(bytes), None) => bytes,
+        (None, Some((filename, bytes)))
+            if kind.accepts_filename(&filename) && !bytes.is_empty() =>
+        {
+            bytes
+        }
+        (None, Some((_, bytes))) if bytes.is_empty() => {
+            return Ok(form.with_error(status, "The selected file is empty. Choose another file."));
+        }
+        (None, Some(_)) => {
+            let message = match kind {
+                ImportKind::Package => "Choose a file named package.json for npm dependencies.",
+                ImportKind::Lockfile => {
+                    "Choose a file named package-lock.json for an npm lockfile."
+                }
+                ImportKind::Compose => "Choose a Docker Compose .yaml or .yml file.",
+                ImportKind::Kubernetes => "Choose a Kubernetes .yaml, .yml, or .json file.",
+                ImportKind::Device => "Choose a device inventory .json file.",
+            };
+            return Ok(form.with_error(status, message));
+        }
+        (Some(_), Some(_)) => {
+            return Ok(form.with_error(
+                status,
+                "Both a file and pasted contents were submitted. Try again with just one.",
+            ));
+        }
+        (None, None) => {
+            return Ok(form.with_error(status, "Choose a file to upload or paste its contents."));
+        }
+    };
     let budgeted = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let input_hash = Sha256::digest(&content).into();
@@ -255,7 +295,8 @@ async fn import_preview(
     });
     let result = match timeout(PARSE_DEADLINE, budgeted).await {
         Err(_) => {
-            return Ok(upload_error(
+            return Ok(form.with_error(
+                status,
                 "The file took too long to read. Try a smaller file.",
             ));
         }
@@ -263,17 +304,7 @@ async fn import_preview(
     };
     let (input_hash, parsed) = match result {
         Ok(parsed) => parsed,
-        Err(error) => {
-            return Ok(form_error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                &ImportPage {
-                    layout: layout("Import software"),
-                    stack: stack.stack,
-                    csrf,
-                    error: Some(error.message()),
-                },
-            ));
-        }
+        Err(error) => return Ok(form.with_error(status, error.message())),
     };
     let (mut tx, stack) = editable_stack(&state, principal, &id).await?;
     let mut input = ImportInput {
@@ -283,7 +314,10 @@ async fn import_preview(
         warnings: parsed.warnings,
         items: parsed.items,
     };
-    if matches!(kind, ImportKind::Compose | ImportKind::Kubernetes) {
+    if matches!(
+        kind,
+        ImportKind::Compose | ImportKind::Kubernetes | ImportKind::Device
+    ) {
         db(tx.attach_docker_products(&mut input.items).await)?;
     }
     let plan = db(tx.plan_import(stack.stack.id, &input).await)?;
@@ -302,7 +336,7 @@ async fn import_preview(
     Ok(render(&ImportReview {
         layout: layout("Preview import"),
         stack: stack.stack,
-        title: label,
+        title: label.into(),
         warnings: input.warnings,
         ranges: input
             .items
@@ -463,25 +497,13 @@ async fn import_apply(
     match outcome {
         ApplyImport::Stale => Ok(stale_preview()),
         ApplyImport::Saved => Ok(Redirect::to(&stack_path(&stack.stack)).into_response()),
-        ApplyImport::Limit => Ok(form_error(
+        ApplyImport::Limit => Ok(ImportPage::new(&stack.stack, &csrf).with_error(
             StatusCode::CONFLICT,
-            &ImportPage {
-                layout: layout("Import software"),
-                stack: stack.stack,
-                csrf,
-                error: Some(
-                    "This import would exceed the 50-item limit. Verify your alert address for more capacity.",
-                ),
-            },
+            "This import would exceed the 50-item limit. Verify your alert address for more capacity.",
         )),
-        ApplyImport::Rate => Ok(form_error(
+        ApplyImport::Rate => Ok(ImportPage::new(&stack.stack, &csrf).with_error(
             StatusCode::TOO_MANY_REQUESTS,
-            &ImportPage {
-                layout: layout("Import software"),
-                stack: stack.stack,
-                csrf,
-                error: Some("You can import up to ten files an hour. Try again later."),
-            },
+            "You can import up to ten files an hour. Try again later.",
         )),
     }
 }

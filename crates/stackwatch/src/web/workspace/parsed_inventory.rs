@@ -10,6 +10,8 @@ use url::Url;
 
 use crate::database::tenant::inventory::ParsedItem;
 
+mod device;
+
 pub(super) const PASTE_MAX: usize = 256 * 1024;
 pub(super) const UPLOAD_MAX: usize = 10 * 1024 * 1024;
 pub(super) const ITEM_LIMIT: usize = 5_000;
@@ -21,6 +23,7 @@ pub(super) enum ImportKind {
     Lockfile,
     Compose,
     Kubernetes,
+    Device,
 }
 
 impl ImportKind {
@@ -30,6 +33,7 @@ impl ImportKind {
             Self::Lockfile => "lockfile",
             Self::Compose => "compose",
             Self::Kubernetes => "kubernetes",
+            Self::Device => "device",
         }
     }
 
@@ -46,6 +50,9 @@ impl ImportKind {
                     "yaml" | "yml" | "json"
                 )
             }),
+            Self::Device => name
+                .rsplit_once('.')
+                .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("json")),
         }
     }
 }
@@ -112,7 +119,7 @@ impl Inventory {
 
 pub(super) fn parse(kind: ImportKind, bytes: &[u8]) -> Result<ParsedImport, ParseError> {
     let limit = match kind {
-        ImportKind::Lockfile | ImportKind::Kubernetes => UPLOAD_MAX,
+        ImportKind::Lockfile | ImportKind::Kubernetes | ImportKind::Device => UPLOAD_MAX,
         ImportKind::Package | ImportKind::Compose => PASTE_MAX,
     };
     if bytes.len() > limit {
@@ -128,6 +135,7 @@ pub(super) fn parse(kind: ImportKind, bytes: &[u8]) -> Result<ParsedImport, Pars
         ImportKind::Lockfile => lockfile(text, &mut inventory)?,
         ImportKind::Compose => compose(text, &mut inventory)?,
         ImportKind::Kubernetes => kubernetes(text, &mut inventory)?,
+        ImportKind::Device => device::parse(text, &mut inventory)?,
     }
     if inventory.items.is_empty() && inventory.warnings > 0 {
         return Err(ParseError::UnsupportedOnly);

@@ -382,7 +382,15 @@ impl WebTransaction {
         &mut self,
         items: &mut [ParsedItem],
     ) -> sqlx::Result<()> {
-        let repos: Vec<String> = items.iter().map(|item| item.item_key.clone()).collect();
+        let is_image = |item: &ParsedItem| item.kind == "product" && item.scope == "runtime";
+        let repos: Vec<&str> = items
+            .iter()
+            .filter(|item| is_image(item))
+            .map(|item| item.item_key.as_str())
+            .collect();
+        if repos.is_empty() {
+            return Ok(());
+        }
         let identifiers: BTreeMap<_, _> = query_as::<_, (String, String)>(
             "SELECT repository, product_id::text FROM catalog.product_docker
               WHERE repository = ANY($1)",
@@ -392,7 +400,7 @@ impl WebTransaction {
         .await?
         .into_iter()
         .collect();
-        for item in items {
+        for item in items.iter_mut().filter(|item| is_image(item)) {
             if let Some(id) = identifiers.get(&item.item_key) {
                 item.product_id = Some(id.clone());
             }

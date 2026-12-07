@@ -3,7 +3,21 @@
 <section class="stack-list" aria-labelledby="import-heading">
   <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <span aria-current="page">Import</span></nav>
   <h1 id="import-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Import software</h1>
-  <p class="lead">Upload a file or paste its contents. StackWatch extracts software names and versions for your review.</p>
+  <p class="lead">Choose a format, enter a label, and upload a file or paste its contents. Preview the software changes before applying them.</p>
+  <details>
+    <summary>Which format should I choose?</summary>
+    <dl>
+      <dt>Device inventory JSON</dt>
+      <dd>Use a snapshot with <code>id</code>, <code>name</code>, <code>os</code>, <code>packages</code>, <code>versions</code>, and <code>workloads</code>. Use a separate label for each device. Some saved software may have no matching monitoring source.</dd>
+      <dt>npm package.json or package-lock.json</dt>
+      <dd>Use the npm manifest for declared dependencies or the lockfile for exact installed versions.</dd>
+      <dt>Docker Compose YAML</dt>
+      <dd>Use a Compose file with image references in its services.</dd>
+      <dt>Kubernetes YAML or JSON</dt>
+      <dd>Use workload manifests. Render Helm or Kustomize output first.</dd>
+    </dl>
+    <p><a href="/account">Verify your alert address</a> to save more than 50 software items.</p>
+  </details>
   {% if let Some(message) = error %}
   <p class="notice notice-error" role="alert"><strong class="word">Error</strong> {{ message }}</p>
   {% endif %}
@@ -11,28 +25,28 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field">
       <label for="import-format">File format</label>
-      <p class="hint" id="format-hint">For Helm or Kustomize, use the rendered Kubernetes manifests.</p>
-      <select id="import-format" name="format" aria-describedby="format-hint" required>
+      <select id="import-format" name="format" required>
         <option value="">Choose a format</option>
-        <option value="package">package.json</option>
-        <option value="lockfile">package-lock.json (v1–3)</option>
-        <option value="compose">Docker Compose YAML</option>
-        <option value="kubernetes">Kubernetes YAML or JSON manifests</option>
+        <option value="device"{% if format == "device" %} selected{% endif %}>Device inventory JSON</option>
+        <option value="package"{% if format == "package" %} selected{% endif %}>npm package.json</option>
+        <option value="lockfile"{% if format == "lockfile" %} selected{% endif %}>npm package-lock.json (v1–3)</option>
+        <option value="compose"{% if format == "compose" %} selected{% endif %}>Docker Compose YAML</option>
+        <option value="kubernetes"{% if format == "kubernetes" %} selected{% endif %}>Kubernetes YAML or JSON manifests</option>
       </select>
     </div>
     <div class="field">
       <label for="import-label">Import label</label>
       <p class="hint" id="label-hint">Reuse this label and file format to reconcile a later upload with the same source.</p>
-      <input id="import-label" name="label" maxlength="60" type="text" required aria-describedby="label-hint">
+      <input id="import-label" name="label" value="{{ label }}" maxlength="60" type="text" required aria-describedby="label-hint">
     </div>
     <div class="field">
       <label for="import-file">Upload a file</label>
-      <p class="hint" id="file-hint">Up to 10 MiB for lockfiles or Kubernetes manifests and 256 KiB for other files.</p>
+      <p class="hint" id="file-hint">Up to 10 MiB for device inventories, npm lockfiles, or Kubernetes manifests and 256 KiB for other files.</p>
       <input id="import-file" name="file" type="file" accept=".json,.yaml,.yml" aria-describedby="file-hint">
     </div>
     <div class="field">
       <label for="import-paste">Or paste the file contents</label>
-      <p class="hint" id="paste-hint">Up to 256 KiB. The original file and environment values are discarded.</p>
+      <p class="hint" id="paste-hint">Up to 256 KiB. Leave the file field empty when pasting. StackWatch keeps the extracted software entries.</p>
       <textarea id="import-paste" name="paste" rows="8" aria-describedby="paste-hint"></textarea>
     </div>
     <div class="actions">
