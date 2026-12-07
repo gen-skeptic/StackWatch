@@ -8,7 +8,7 @@
   "background_color": "#1e1e2e",
   "theme_color": "#1e1e2e",
   "icons": [
-    {"src": "/install-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "/install-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+    {"src": "/static/stackwatch-icon-192-d8de939e0132c0aa.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/stackwatch-icon-512-0d84d18e969b78f4.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
   ]
 }

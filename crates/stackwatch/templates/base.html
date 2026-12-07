@@ -7,6 +7,9 @@
 {% if layout.noindex %}<meta name="robots" content="noindex">
 {% endif %}<title>{{ layout.title }} | StackWatch</title>
 <link rel="stylesheet" href="/static/{{ layout.stylesheet_file() }}">
+<link rel="icon" type="image/svg+xml" href="/static/{{ layout.icon_svg() }}">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/{{ layout.icon_32() }}">
+<link rel="apple-touch-icon" href="/static/{{ layout.icon_180() }}">
 {% if layout.installable %}
 <link rel="manifest" href="/manifest.webmanifest">
 <script defer src="/static/{{ layout.install_script() }}"></script>

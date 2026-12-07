@@ -25,20 +25,6 @@ pub(crate) async fn service_worker() -> Response {
         .into_response()
 }
 
-pub(crate) async fn icon_192() -> Response {
-    asset(
-        "image/png",
-        include_bytes!("../../assets/install-icon-192.png"),
-    )
-}
-
-pub(crate) async fn icon_512() -> Response {
-    asset(
-        "image/png",
-        include_bytes!("../../assets/install-icon-512.png"),
-    )
-}
-
 fn asset(content_type: &'static str, bytes: &'static [u8]) -> Response {
     (
         [

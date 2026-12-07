@@ -1,7 +1,7 @@
 "use strict";
 
 const styles = /* OFFLINE_STYLES */ [];
-const cacheName = "stackwatch-offline-v2-" + (styles[0] || "default");
+const cacheName = "stackwatch-offline-v3-" + (styles[0] || "default");
 const offlinePage = "/offline";
 
 self.addEventListener("install", (event) => {
