@@ -9,6 +9,7 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 
 use super::*;
 use crate::database::tenant::{UserId, WebTransaction};
@@ -73,6 +74,8 @@ struct Fixture {
     token: Uuid,
     mode: Arc<AtomicU8>,
     scans: Arc<AtomicUsize>,
+    scan_started: Arc<Notify>,
+    scan_resume: Arc<Notify>,
 }
 
 fn json_reply(value: Value) -> impl IntoResponse {
@@ -117,12 +120,17 @@ async fn dns_fixture(
 async fn observatory_fixture(State(state): State<Fixture>, uri: Uri) -> impl IntoResponse {
     assert_eq!(uri.query(), Some("host=www.example.com"));
     state.scans.fetch_add(1, Ordering::Relaxed);
+    let mode = state.mode.load(Ordering::Relaxed);
+    if mode == 5 {
+        state.scan_started.notify_one();
+        state.scan_resume.notified().await;
+    }
     let mut grade = json!({
         "algorithm_version": 6, "grade": "A+", "score": 105, "tests_passed": 12,
         "tests_failed": 0, "error": null,
         "details_url": "https://developer.mozilla.org/en-US/observatory/analyze?host=www.example.com",
     });
-    if state.mode.load(Ordering::Relaxed) == 4 {
+    if mode == 4 {
         grade["details_url"] = json!("https://external.example.net/");
     }
     json_reply(grade)
@@ -217,6 +225,8 @@ async fn site_worker_requires_dns_ownership_and_keeps_private_results(
         token,
         mode: Arc::default(),
         scans: Arc::default(),
+        scan_started: Arc::default(),
+        scan_resume: Arc::default(),
     };
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
     let origin = format!("http://{}", listener.local_addr()?);
@@ -326,6 +336,48 @@ async fn site_worker_requires_dns_ownership_and_keeps_private_results(
             .await?;
     assert_eq!(changed.rows_affected(), 0);
     tx.commit().await?;
+
+    query("UPDATE ops.site_scan_limit SET reserved_at=pg_catalog.now()-interval '2 minutes'")
+        .execute(&worker)
+        .await?;
+    query("DELETE FROM app.email_address WHERE user_id=$1")
+        .bind(owner.0)
+        .execute(&admin)
+        .await?;
+    state.mode.store(5, Ordering::Relaxed);
+    queue_site(&worker, site).await?;
+    let remove_during_scan = async {
+        tokio::time::timeout(Duration::from_secs(10), state.scan_started.notified())
+            .await
+            .expect("scan reached Observatory fixture");
+        let mut tx = WebTransaction::begin(&web, owner).await?;
+        let deleted = query("DELETE FROM app.site WHERE id=$1")
+            .bind(site)
+            .execute(tx.connection())
+            .await?;
+        tx.commit().await?;
+        state.scan_resume.notify_one();
+        Ok::<_, sqlx::Error>(deleted.rows_affected())
+    };
+    let (outcome, deleted) =
+        tokio::join!(run_one(&worker, &client, &endpoints), remove_during_scan);
+    assert_eq!(deleted?, 1);
+    assert!(outcome.is_ok());
+    assert_eq!(state.scans.load(Ordering::Relaxed), 3);
+    assert!(
+        query_scalar::<_, String>(site_state)
+            .bind(site)
+            .fetch_optional(&worker)
+            .await?
+            .is_none()
+    );
+    assert!(
+        query_as::<_, (String, i32, i16)>(scan)
+            .bind(site)
+            .fetch_optional(&worker)
+            .await?
+            .is_none()
+    );
     server.abort();
     web.close().await;
     worker.close().await;

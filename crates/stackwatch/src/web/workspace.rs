@@ -115,6 +115,13 @@ pub(crate) fn routes(state: WorkspaceState) -> Routes {
             Access::SignedIn,
             "/stack/{id}/items",
             post(save_item).layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
+        )
+        .route(
+            Access::SignedIn,
+            "/stack/{id}/items/{item}/remove",
+            get(confirm_item_removal)
+                .post(remove_item)
+                .layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
         );
     imports::routes(routes).with_state(state)
 }
@@ -285,6 +292,50 @@ async fn new_item(
         None,
         csrf_token(&session).await?,
     )))
+}
+
+async fn confirm_item_removal(
+    State(state): State<WorkspaceState>,
+    principal: Principal,
+    Path((id, item)): Path<(String, String)>,
+    session: Session,
+) -> Result<Response, AppError> {
+    let item = Uuid::parse_str(&item).map_err(|_| AppError::NotFound)?;
+    let (mut tx, stack) = editable_stack(&state, principal, &id).await?;
+    let (name, version) = db(tx.stack_item_name_and_version(stack.stack.id, item).await)?
+        .ok_or(AppError::NotFound)?;
+    db(tx.commit().await)?;
+    Ok(render(&RemoveItemPage {
+        layout: layout("Remove software"),
+        stack: stack.stack,
+        item,
+        name,
+        version,
+        csrf: csrf_token(&session).await?,
+    }))
+}
+
+#[derive(Deserialize)]
+struct RemoveItem {
+    action: String,
+}
+
+async fn remove_item(
+    State(state): State<WorkspaceState>,
+    principal: Principal,
+    Path((id, item)): Path<(String, String)>,
+    WorkspaceForm { fields, .. }: WorkspaceForm<RemoveItem>,
+) -> Result<Response, AppError> {
+    if fields.action != "remove" {
+        return Err(AppError::Forbidden);
+    }
+    let item = Uuid::parse_str(&item).map_err(|_| AppError::NotFound)?;
+    let (mut tx, stack) = editable_stack(&state, principal, &id).await?;
+    if !db(tx.remove_stack_item(&stack, item).await)? {
+        return Err(AppError::NotFound);
+    }
+    db(tx.commit().await)?;
+    Ok(Redirect::to(&stack_path(&stack.stack)).into_response())
 }
 
 #[derive(Default, Deserialize)]
@@ -573,6 +624,17 @@ struct StackPage {
     items: Vec<StackItem>,
     full: bool,
     editable: bool,
+}
+
+#[derive(Template)]
+#[template(path = "stack-item-remove.html")]
+struct RemoveItemPage {
+    layout: Layout,
+    stack: Stack,
+    item: Uuid,
+    name: String,
+    version: String,
+    csrf: String,
 }
 
 #[derive(Template)]

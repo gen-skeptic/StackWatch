@@ -28,7 +28,7 @@
     <table class="table">
       <caption id="software-caption">Saved software</caption>
       <thead>
-        <tr><th scope="col">Software</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Last checked</th></tr>
+        <tr><th scope="col">Software</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Last checked</th>{% if editable %}<th scope="col">Actions</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for item in items %}
@@ -42,6 +42,7 @@
             {% endmatch %}
           </td>
           <td>{% match item.checked_on %}{% when Some with (date) %}<time datetime="{{ date }}">{{ date }}</time>{% when None %}—{% endmatch %}</td>
+          {% if editable %}<td><a href="/stack/{{ stack.id }}/items/{{ item.id }}/remove" aria-label="Remove {{ item.raw_name }} {{ item.version_spec }}">Remove</a></td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>
