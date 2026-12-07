@@ -6,9 +6,13 @@ use sqlx::PgPool;
 
 use super::PublicState;
 use crate::assets;
+use crate::web::account::{self, DeletionConfig};
 use crate::web::authz::Access;
+use crate::web::findings;
 use crate::web::login::{self, LoginState};
 use crate::web::oidc::CALLBACK_PATH;
+use crate::web::pwa;
+use crate::web::sites;
 use crate::web::stack::{HardenedRouter, Routes, harden};
 use crate::web::workspace::{self, WorkspaceState};
 
@@ -30,8 +34,17 @@ pub(crate) fn app_with_login(
     state: PublicState,
     login: LoginState,
     database: PgPool,
+    deletion: Option<DeletionConfig>,
 ) -> HardenedRouter {
     let sessions = login.sessions.clone();
+    let account_routes = account::routes(
+        database.clone(),
+        state.public_base_url.clone(),
+        login.oidc.clone(),
+        deletion,
+    );
+    let finding_routes = findings::routes(database.clone(), state.public_base_url.clone());
+    let site_routes = sites::routes(database.clone(), state.public_base_url.clone());
     let workspace_routes = workspace::routes(WorkspaceState::new(
         database,
         state.public_base_url.clone(),
@@ -48,9 +61,16 @@ pub(crate) fn app_with_login(
             CALLBACK_PATH,
             get(login::callback).head(reject_head),
         )
-        .route(Access::SignedIn, "/account", get(login::account))
+        .route(
+            Access::SignedIn,
+            "/account/reauth",
+            get(login::reauthenticate).head(reject_head),
+        )
         .route(Access::SignedIn, "/logout", post(login::logout))
         .with_state(login)
+        .merge(account_routes)
+        .merge(finding_routes)
+        .merge(site_routes)
         .merge(workspace_routes)
         .with_web_sessions(sessions);
     harden(common_routes(true).merge(auth_routes), state.edge())
@@ -60,6 +80,11 @@ fn common_routes<S: Clone + Send + Sync + 'static>(signin_available: bool) -> Ro
     Routes::new()
         .route(Access::Public, "/", get(move || landing(signin_available)))
         .route(Access::Public, assets::ROUTE, get(assets::serve_asset))
+        .route(Access::Public, "/manifest.webmanifest", get(pwa::manifest))
+        .route(Access::Public, "/sw.js", get(pwa::service_worker))
+        .route(Access::Public, "/offline", get(pwa::offline))
+        .route(Access::Public, "/install-icon-192.png", get(pwa::icon_192))
+        .route(Access::Public, "/install-icon-512.png", get(pwa::icon_512))
         // Suppress browsers' implicit icon requests until StackWatch has one.
         .route(
             Access::Public,
@@ -76,7 +101,10 @@ async fn reject_head() -> StatusCode {
 async fn landing(signin_available: bool) -> axum::response::Response {
     crate::ui::render(
         &crate::ui::Landing {
-            layout: crate::ui::Layout::public("Software vulnerability monitoring", "/"),
+            layout: crate::ui::Layout {
+                installable: signin_available,
+                ..crate::ui::Layout::public("Software vulnerability monitoring", "/")
+            },
             signin_available,
         },
         false,

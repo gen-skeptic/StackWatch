@@ -26,6 +26,8 @@ allow = [
   "CC0-1.0",
   "MPL-2.0",
 ]
+# Lettre uses this BSD Zero Clause dependency to encode mail bodies.
+exceptions = [{ crate = "quoted_printable@0.5.2", allow = ["0BSD"] }]
 
 [bans]
 # F1: keep direct `rsa` dependencies banned. Any advisories still apply if

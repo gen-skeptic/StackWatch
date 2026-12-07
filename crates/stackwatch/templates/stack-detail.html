@@ -5,38 +5,43 @@
     <a href="/stack">Stacks</a> / <span aria-current="page">{{ stack.name }}</span>
   </nav>
   <h1 class="page-title" id="stack-heading"><span class="prompt" aria-hidden="true">&gt;_</span> {{ stack.name }}</h1>
-  <p class="lead">Personal stack · {{ items.len() }} saved version{% if items.len() != 1 %}s{% endif %}</p>
-  <p class="notice notice-info"><strong class="word">Not checked yet.</strong> Vulnerability and end-of-life checks and alerts are still in development.</p>
+  <p class="lead">{{ items.len() }} saved version{% if items.len() != 1 %}s{% endif %}</p>
   {% if full %}
-  <p>Your personal workspace has reached the 50-item limit.</p>
+  <p>You have reached the 50-item limit. <a href="/account">Verify your alert address</a> to add more.</p>
   {% endif %}
   {% if items.is_empty() %}
   <div class="panel-cut empty dot-grid">
     <h2>Your stack is empty.</h2>
-    {% if !full %}
-    <p>Add a software name and the exact version you run.</p>
-    <div class="actions">
-      <a class="button button-primary" href="/stack/{{ stack.id }}/items/new">Add software</a>
-    </div>
-    {% endif %}
-  </div>
-  {% else %}
-  {% if !full %}
-  <div class="actions">
-    <a class="button button-primary" href="/stack/{{ stack.id }}/items/new">Add software</a>
   </div>
   {% endif %}
+  {% if editable %}
+  <div class="actions">
+    {% if !full %}
+    <a class="button button-primary" href="/stack/{{ stack.id }}/catalog">Search software</a>
+    <a class="button button-link" href="/stack/{{ stack.id }}/items/new">Add by name</a>
+    {% endif %}
+    <a class="button button-link" href="/stack/{{ stack.id }}/import">Import software</a>
+  </div>
+  {% endif %}
+  {% if !items.is_empty() %}
   <div class="table-wrap" role="region" aria-labelledby="software-caption" tabindex="0">
     <table class="table">
       <caption id="software-caption">Saved software</caption>
       <thead>
-        <tr><th scope="col">Software</th><th scope="col">Version</th></tr>
+        <tr><th scope="col">Software</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Last checked</th></tr>
       </thead>
       <tbody>
         {% for item in items %}
         <tr>
           <th scope="row">{{ item.raw_name }}</th>
           <td class="mono">{{ item.version_spec }}</td>
+          <td>
+            {% match item.finding_id %}
+            {% when Some with (id) %}<a href="/findings/{{ id }}">{{ item.monitoring_label() }}</a>
+            {% when None %}{{ item.monitoring_label() }}{% if item.needs_lockfile %}. Add a lockfile to check the exact version.{% endif %}
+            {% endmatch %}
+          </td>
+          <td>{% match item.checked_on %}{% when Some with (date) %}<time datetime="{{ date }}">{{ date }}</time>{% when None %}—{% endmatch %}</td>
         </tr>
         {% endfor %}
       </tbody>

@@ -18,6 +18,9 @@ use tokio::sync::Barrier;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+#[path = "database/delivery.rs"]
+mod delivery;
+
 const NEWER_VERSION: i64 = i64::MAX;
 
 fn internal(pool: &PgPool) -> Router {
@@ -246,7 +249,7 @@ async fn schema_baseline_limits_each_database_login(pool: PgPool) -> sqlx::Resul
         ),
         ("sw_worker", &["app", "catalog", "ops", "public"][..]),
         ("sw_agents", &["agents", "public"][..]),
-        ("sw_orphan", &[][..]),
+        ("sw_orphan", &["app", "ops"][..]),
     ] {
         let runtime = login(&pool, role).await?;
         let actual_schemas: Vec<String> = query_scalar(
@@ -273,6 +276,14 @@ async fn schema_baseline_limits_each_database_login(pool: PgPool) -> sqlx::Resul
             assert_denied(
                 &runtime,
                 "SELECT version, success FROM public._sqlx_migrations",
+            )
+            .await;
+            assert_denied(&runtime, "SELECT * FROM app.app_user").await;
+            assert_denied(&runtime, "SELECT * FROM ops.match_job").await;
+            assert_denied(
+                &runtime,
+                "INSERT INTO ops.job_run (job, started_at, outcome, details)
+                 VALUES ('unrelated', now(), 'dry-run', '{}')",
             )
             .await;
         } else {
@@ -320,18 +331,18 @@ async fn tenant_rows_require_transaction_identity_and_team_membership(
         .execute(&migrator)
         .await?;
 
-    let tables: Vec<(String, bool)> = sqlx::query_as(
-        "SELECT c.relname::text, c.relrowsecurity AND c.relforcerowsecurity
+    let unprotected: Vec<String> = query_scalar(
+        "SELECT c.relname::text
          FROM pg_catalog.pg_class AS c
          JOIN pg_catalog.pg_namespace AS n ON c.relnamespace = n.oid
-         WHERE n.nspname = 'app' AND c.relkind = 'r' ORDER BY c.relname",
+         WHERE n.nspname = 'app' AND c.relkind = 'r'
+           AND pg_catalog.has_any_column_privilege('sw_web', c.oid, 'SELECT')
+           AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+         ORDER BY c.relname",
     )
     .fetch_all(&migrator)
     .await?;
-    assert_eq!(
-        tables,
-        ["app_user", "stack", "stack_item", "team", "team_member"].map(|name| (name.into(), true))
-    );
+    assert!(unprotected.is_empty(), "{unprotected:?}");
 
     let web = login(&pool, "sw_web").await?;
     let user_a = UserId(Uuid::from_u128(1));
@@ -491,6 +502,13 @@ async fn personal_workspace_persists_versions_and_isolates_tenants(
         .fetch_one(&mut *direct)
         .await?;
     assert_eq!(visible, 0);
+    assert_eq!(
+        query("UPDATE app.stack_item SET version_spec = '3.0'")
+            .execute(&mut *direct)
+            .await?
+            .rows_affected(),
+        0
+    );
     let denied = query(
         "INSERT INTO app.stack_item (stack_id, raw_name, item_key, version_spec)
          VALUES ($1, 'Other entry', 'other entry', '1.0')",
@@ -512,9 +530,15 @@ async fn personal_workspace_persists_versions_and_isolates_tenants(
         .fetch_one(&web)
         .await?;
     assert_eq!(unscoped, 0);
-    assert_denied(&web, "UPDATE app.stack_item SET version_spec = '3.0'").await;
+    assert_eq!(
+        query("UPDATE app.stack_item SET version_spec = '3.0'")
+            .execute(&web)
+            .await?
+            .rows_affected(),
+        0
+    );
     assert_denied(&web, "DELETE FROM app.stack_item").await;
-    for role in ["sw_worker", "sw_agents", "sw_orphan"] {
+    for role in ["sw_agents", "sw_orphan"] {
         let runtime = login(&pool, role).await?;
         assert_denied(&runtime, "SELECT id FROM app.stack_item").await;
         runtime.close().await;
@@ -743,3 +767,6 @@ async fn assert_denied(pool: &PgPool, sql: &'static str) {
     let code = error.as_database_error().and_then(|error| error.code());
     assert_eq!(code.as_deref(), Some("42501"), "{sql}: {error}");
 }
+
+#[path = "database/account.rs"]
+mod account;

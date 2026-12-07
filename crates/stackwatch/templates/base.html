@@ -7,6 +7,10 @@
 {% if layout.noindex %}<meta name="robots" content="noindex">
 {% endif %}<title>{{ layout.title }} | StackWatch</title>
 <link rel="stylesheet" href="/static/{{ layout.stylesheet_file() }}">
+{% if layout.installable %}
+<link rel="manifest" href="/manifest.webmanifest">
+<script defer src="/static/{{ layout.install_script() }}"></script>
+{% endif %}
 {% block head %}{% endblock %}
 </head>
 <body>
@@ -18,6 +22,10 @@
 {% for item in nav_items %}<li><a href="{{ item.href }}"{% if item.agents %} class="nav-agents"{% endif %}{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
 {% endfor %}</ul></nav>
 {% endif %}</div></header>
+{% if layout.installable %}
+<div class="container actions" hidden><label for="stackwatch-theme">Theme</label>
+<select id="stackwatch-theme"><option value="device">Match my device</option><option value="mocha">Mocha</option><option value="latte">Latte</option></select></div>
+{% endif %}
 <main id="main" tabindex="-1" class="container">
 {% block main %}{% endblock %}
 </main>

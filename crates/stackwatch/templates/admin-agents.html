@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list">
+  <div class="section-heading">
+    <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Agents</h1>
+    <form method="post" action="/agents/sign-out">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Sign out</button>
+    </form>
+  </div>
+  <div class="cols-3">
+  {% for agent in definitions %}
+    <article class="panel-cut">
+      <h2><a href="/agents/chat/{{ agent.slug }}">{{ agent.name }}</a></h2>
+      <p class="mono">{{ agent.model }}</p>
+      <p>{{ agent.description }}</p>
+    </article>
+  {% endfor %}
+  </div>
+</section>
+{% endblock %}

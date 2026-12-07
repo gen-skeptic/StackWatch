@@ -36,10 +36,6 @@ pub struct Principal(Identity);
 enum Identity {
     Anonymous,
     User(UserId),
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Agents sessions are not wired yet")
-    )]
     Admin(UserId),
 }
 
@@ -61,6 +57,10 @@ pub(super) async fn load_web_principal(
 }
 
 impl Principal {
+    pub(super) fn admin(id: UserId) -> Self {
+        Self(Identity::Admin(id))
+    }
+
     pub fn user_id(self) -> Option<UserId> {
         match self.0 {
             Identity::Anonymous => None,

@@ -25,7 +25,6 @@ use crate::ui::{self, Layout};
 
 const PENDING_COOKIE: &str = "__Host-stackwatch-login";
 const COOKIE_ATTRIBUTES: &str = "Path=/; Secure; HttpOnly; SameSite=Lax";
-const ACCOUNT_PATH: &str = "/account";
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 const RATE_PER_CLIENT: usize = 8;
 const RATE_TOTAL: usize = 60;
@@ -49,7 +48,7 @@ struct LoginAttempt {
 }
 
 impl LoginLimiter {
-    fn try_begin(&self, client: Option<ClientAddr>) -> Result<(), Duration> {
+    pub(super) fn try_begin(&self, client: Option<ClientAddr>) -> Result<(), Duration> {
         let mut attempts = self.0.lock().expect("login rate limiter");
         let now = Instant::now();
         while attempts
@@ -82,6 +81,25 @@ pub(crate) async fn login(
     if principal.user_id().is_some() {
         return auth_headers(Redirect::to(STACKS_PATH).into_response());
     }
+    authorize(state, client, None).await
+}
+
+pub(crate) async fn reauthenticate(
+    State(state): State<LoginState>,
+    principal: Principal,
+    client: Option<Extension<ClientAddr>>,
+) -> Response {
+    let Some(user) = principal.user_id() else {
+        return auth_error(OidcError::InvalidIdentity);
+    };
+    authorize(state, client, Some(user.0)).await
+}
+
+async fn authorize(
+    state: LoginState,
+    client: Option<Extension<ClientAddr>>,
+    step_up_user: Option<uuid::Uuid>,
+) -> Response {
     if let Err(wait) = state.limiter.try_begin(client.map(|Extension(addr)| addr)) {
         let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
         let mut response = auth_headers(
@@ -100,11 +118,24 @@ pub(crate) async fn login(
         );
         return errors::deliberate_error(response);
     }
-    let authorization = match state.oidc.authorize().await {
+    let authorization = if step_up_user.is_some() {
+        state.oidc.authorize_step_up().await
+    } else {
+        state.oidc.authorize().await
+    };
+    let authorization = match authorization {
         Ok(authorization) => authorization,
         Err(error) => return auth_error(error),
     };
-    let cookie = match state.attempts.save(authorization.pending).await {
+    let saved = if step_up_user.is_some() {
+        state
+            .attempts
+            .save_for(authorization.pending, step_up_user)
+            .await
+    } else {
+        state.attempts.save(authorization.pending).await
+    };
+    let cookie = match saved {
         Ok(cookie) => cookie,
         Err(error) => return auth_error(error),
     };
@@ -134,7 +165,17 @@ pub(crate) async fn callback(
         Ok(None) => return auth_error(OidcError::InvalidIdentity),
         Err(error) => return auth_error(error),
     };
+    let step_up_user = pending.step_up_user();
     let mut response = match state.oidc.exchange(attempt, pending).await {
+        Ok(identity) if step_up_user.is_some() => {
+            complete_step_up(
+                &state,
+                &session,
+                step_up_user.expect("step-up user"),
+                identity,
+            )
+            .await
+        }
         Ok(identity) => match session::sign_in(
             &state.sessions,
             &session,
@@ -154,19 +195,32 @@ pub(crate) async fn callback(
     response
 }
 
-pub(crate) async fn account() -> Response {
-    let mut response = auth_headers(ui::render(
-        &AccountPage {
-            layout: Layout::signed_in("Your account", ACCOUNT_PATH),
-        },
-        true,
-    ));
-    // The browser sends the same-origin Origin header for the sign-out form.
-    response.headers_mut().insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("same-origin"),
-    );
-    response
+async fn complete_step_up(
+    state: &LoginState,
+    session: &Session,
+    user: uuid::Uuid,
+    identity: super::oidc::VerifiedIdentity,
+) -> Response {
+    let Some(auth_time) = identity
+        .auth_time
+        .filter(|time| state.oidc.is_fresh_authentication(*time))
+    else {
+        return auth_error(OidcError::InvalidIdentity);
+    };
+    match session::step_up(
+        &state.sessions,
+        session,
+        user,
+        &identity.issuer,
+        &identity.subject,
+        auth_time,
+    )
+    .await
+    {
+        Ok(true) => auth_headers(Redirect::to("/account/delete").into_response()),
+        Ok(false) => auth_error(OidcError::InvalidIdentity),
+        Err(_) => auth_error(OidcError::Storage),
+    }
 }
 
 pub(crate) async fn logout(
@@ -255,12 +309,6 @@ fn pending_cookie(value: &str, lifetime: i32) -> HeaderValue {
 }
 
 #[derive(Template)]
-#[template(path = "auth-account.html")]
-struct AccountPage {
-    layout: Layout,
-}
-
-#[derive(Template)]
 #[template(path = "auth-logout.html")]
 struct LogoutPage<'a> {
     layout: Layout,
@@ -336,7 +384,7 @@ mod tests {
             base: state.public_base_url.clone(),
             limiter,
         };
-        let app = serve::app_with_login(state, login, database);
+        let app = serve::app_with_login(state, login, database, None);
         let mut request = Request::get("/login")
             .header("x-forwarded-for", "192.0.2.254, 192.0.2.8")
             .body(Body::empty())

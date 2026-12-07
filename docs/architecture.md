@@ -428,10 +428,10 @@ When a source is older than its freshness window, affected items show "Partly ch
 ### Alerting
 
 - **Events.** Each finding state change writes one `alert` with a unique `dedupe_key`; a retry or duplicate source record can't create a second alert.
-- **Recipients.** Every member of the stack's team with a verified address, filtered by their `alert_preference`.
+- **Recipients.** Every member of the stack's team with a verified address, filtered by their current `alert_preference` at enqueue and claim. Future end-of-life reminders from a baseline are grouped by stack and date so they can be delivered within each member's lead window.
 - **Delivery.** The worker sends from the `notification` outbox, unique per alert, recipient and channel, with exponential backoff. `immediate` users get one email per alert up to 20 a day; the rest roll into the next digest ([06](research/06-security-and-privacy.md)'s cap, number proposed). `digest` users get one email a day at 13:00 UTC in v1.
 - **Content (recommended; Erich decides, N5).** Email names no item, product, version, stack or advisory. It carries the count of new findings, the highest status word ("Actively exploited") and a link that needs sign-in. Subject lines are fixed text. So the mail provider learns only the recipient's address and that something changed. Never an "all clear" email.
-- **Sending.** SMTP submission on port 587 with STARTTLS through `lettre`, behind one `Mailer` interface (D26). The sender domain needs SPF, DKIM and DMARC records, which are Erich's DNS.
+- **Sending.** The homelab worker uses authenticated implicit TLS on TCP 465 through `lettre` to match the approved Hostinger relay path. The sender domain needs SPF, DKIM and DMARC records, which are Erich's DNS.
 - **Web push** is deferred to v1.1. The `notification.channel` column leaves room for it.
 
 ### Operator alerting and logs (launch gate)
@@ -572,7 +572,7 @@ From [10](research/10-testing-and-ci.md), with the requirements it placed on thi
 
 - Sign-in through the dedicated Authentik instance with Google, GitHub and Microsoft Entra ID; app-side email verification; sign out everywhere.
 - Personal and shared teams, roles, invite links.
-- Stacks: add by catalog search, paste or upload `package.json`, `package-lock.json` (versions 1 to 3) and `docker-compose.yml`, with a preview and reconciliation before saving.
+- Stacks: add by catalog search, paste or upload `package.json`, `package-lock.json` (versions 1 to 3), Docker Compose YAML, and Kubernetes workload manifests (YAML or JSON), with a preview and reconciliation before saving.
 - Matching: OSV for npm, PyPI, Go and crates.io including malicious packages; KEV through OSV aliases plus a curated product map; end of life through endoflife.date.
 - Findings list and detail, acknowledge with a note, source and license on every advisory, an "About our data" page.
 - Link-only email alerts, immediate or daily digest, with caps and baseline summaries.

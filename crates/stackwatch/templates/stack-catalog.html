@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="catalog-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <span aria-current="page">Search software</span></nav>
+  <h1 id="catalog-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Search software</h1>
+  <form class="form" method="get" action="/stack/{{ stack.id }}/catalog">
+    <div class="field">
+      <label for="software-query">Package or product name</label>
+      <input id="software-query" name="q" type="search" value="{{ term }}" minlength="2" maxlength="100" required>
+    </div>
+    <div class="actions"><button class="button button-primary" type="submit">Search</button></div>
+  </form>
+  {% if !term.is_empty() %}
+    <h2>Results</h2>
+    {% if choices.is_empty() %}
+      <p role="status">No catalog matches. You can add the software by name.</p>
+    {% else %}
+      <p role="status">{{ choices.len() }} matches</p>
+      <ul class="stack-list">
+        {% for choice in choices %}
+          <li><a href="/stack/{{ stack.id }}/catalog/version?{{ choice.selection }}">{{ choice.name }}</a> <span class="muted">{{ choice.description }}</span></li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
+  <div class="actions">
+    <a class="button button-link" href="/stack/{{ stack.id }}/items/new">Add by name</a>
+    <a class="button button-link" href="/stack/{{ stack.id }}/import">Import a file</a>
+  </div>
+</section>
+{% endblock %}

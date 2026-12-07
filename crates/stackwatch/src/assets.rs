@@ -19,7 +19,9 @@ const CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 // build.rs generates the stylesheet name. Update the served names and
 // references of the checked-in assets (fonts and notices) if they change.
 pub(crate) const STYLESHEET_FILE: &str = env!("STACKWATCH_STYLESHEET_FILE");
-pub(crate) const LOGOUT_SCRIPT_FILE: &str = "logout-bdeb1438f456a294.js";
+pub(crate) const LOGOUT_SCRIPT_FILE: &str = "logout-33a2bb94451d6985.js";
+pub(crate) const INSTALL_SCRIPT_FILE: &str = "install-aaca24d3c871d06a.js";
+pub(crate) const CHAT_SCRIPT_FILE: &str = "agent-chat-380ed60c7103a4c6.js";
 
 macro_rules! asset {
     ($path:expr, $source:literal, $content_type:literal) => {
@@ -40,6 +42,16 @@ static ASSETS: &[Asset] = &[
     asset!(
         LOGOUT_SCRIPT_FILE,
         "logout.js",
+        "text/javascript; charset=utf-8"
+    ),
+    asset!(
+        INSTALL_SCRIPT_FILE,
+        "install.js",
+        "text/javascript; charset=utf-8"
+    ),
+    asset!(
+        CHAT_SCRIPT_FILE,
+        "agent-chat.js",
         "text/javascript; charset=utf-8"
     ),
     asset!(
@@ -78,6 +90,13 @@ static ASSETS: &[Asset] = &[
         "font/woff2"
     ),
 ];
+
+pub(crate) fn offline_style_paths() -> impl Iterator<Item = String> {
+    ASSETS.iter().filter_map(|asset| match asset.content_type {
+        "text/css; charset=utf-8" | "font/woff2" => Some(format!("/static/{}", asset.path)),
+        _ => None,
+    })
+}
 
 /// `GET /static/{*path}`.
 pub async fn serve_asset(

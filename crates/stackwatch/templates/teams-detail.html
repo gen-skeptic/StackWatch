@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list">
+  <h1>{{ team.name }}</h1>
+  <p>{% if team.personal() %}Personal{% else %}Shared{% endif %} team · {{ team.role }}</p>
+  <h2>Stacks</h2>
+  {% if stacks.is_empty() %}<p>There are no stacks in this team.</p>{% endif %}
+  <ul>
+    {% for stack in stacks %}
+      <li><a href="/stack/{{ stack.id }}">{{ stack.name }}</a></li>
+    {% endfor %}
+  </ul>
+  {% if !movable.is_empty() %}
+  <form method="post" action="/teams/{{ team.id }}/move">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="stack-to-move">Stack to move into this team</label>
+    <select id="stack-to-move" name="stack" required>
+      {% for stack in movable %}<option value="{{ stack.id }}">{{ stack.name }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="button">Move stack</button>
+  </form>
+  {% endif %}
+  <h2>Members</h2>
+  <ul>
+  {% for member in members %}
+    <li>
+      {% if member.own %}You{% else %}Member {{ member.user_id }}{% endif %} · {{ member.role }}
+      {% if team.owner() && !team.personal() %}
+      <form method="post" action="/teams/{{ team.id }}/role">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="member" value="{{ member.user_id }}">
+        <label for="role-{{ member.user_id }}">Role</label>
+        <select id="role-{{ member.user_id }}" name="role">
+          <option value="owner"{% if member.role == "owner" %} selected{% endif %}>Owner</option>
+          <option value="editor"{% if member.role == "editor" %} selected{% endif %}>Editor</option>
+          <option value="viewer"{% if member.role == "viewer" %} selected{% endif %}>Viewer</option>
+          {% if !member.own %}<option value="remove">Remove member</option>{% endif %}
+        </select>
+        <button type="submit" class="button">Save role</button>
+      </form>
+      {% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+  {% if !team.personal() %}
+    {% if team.owner() %}
+    <h2>Invite a member</h2>
+    <form method="post" action="/teams/{{ team.id }}/invite">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="invite-role">Invite role</label>
+      <select id="invite-role" name="role"><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
+      <button type="submit" class="button button-primary">Generate invitation link</button>
+    </form>
+    <form method="post" action="/teams/{{ team.id }}/revoke">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="button">Revoke unused invitation links</button>
+    </form>
+    <p><a href="/teams/{{ team.id }}/delete">Delete team</a></p>
+    {% endif %}
+    <p><a href="/teams/{{ team.id }}/leave">Leave team</a></p>
+  {% endif %}
+  <p><a href="/teams">Return to teams</a></p>
+</section>
+{% endblock %}

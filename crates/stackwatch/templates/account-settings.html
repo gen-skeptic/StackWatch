@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="account-title">
+  <h1 id="account-title">Your account</h1>
+  <p>You’re signed in to StackWatch.</p>
+  <h2>Alert email</h2>
+  {% if verified %}
+  <p><strong>Verified alert address</strong> {{ email }}</p>
+  {% else if !email.is_empty() %}
+  <p>Awaiting verification for {{ email }}</p>
+  {% else %}
+  <p>Add an address to receive vulnerability and end-of-life alerts.</p>
+  {% endif %}
+  <form method="post" action="/account/email" class="form-stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="alert-address">Alert address</label>
+    <input id="alert-address" name="address" type="email" value="{{ email }}" maxlength="254" required>
+    <button type="submit" class="button button-primary">Send verification</button>
+  </form>
+  <p><a href="/alerts">Manage alert preferences</a></p>
+  <h2>Your data</h2>
+  <form method="post" action="/account/export">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="button">Download a JSON export</button>
+  </form>
+  {% if deletion %}
+  <p><a href="/account/delete">Delete your account</a></p>
+  {% endif %}
+  <h2>Sessions</h2>
+  <form method="post" action="/logout">
+    <button type="submit" class="button">Sign out</button>
+  </form>
+  <form method="post" action="/account/sign-out-all">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="button">Sign out everywhere</button>
+  </form>
+</section>
+{% endblock %}

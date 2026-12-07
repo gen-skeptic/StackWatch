@@ -25,9 +25,27 @@ App sign-out revokes the session and clears browser cache and storage. The sign-
 
 The web process allows eight sign-in starts per client address and 60 per replica in a rolling minute. Requests above either limit receive HTTP 429 with `Retry-After`. Verify the proxy chain before exposing sign-in so the trusted proxy rules attribute each request to its client. Requests without a known address share a single limit.
 
-With sign-in enabled, the web role purges expired sessions on startup and every 24 hours. A temporary failure records the `session_cleanup_failed` event without database details and retries after five minutes.
+With sign-in enabled, the web role purges expired sessions and inventory previews on startup and every 24 hours. Preview confirmations expire after ten minutes. A temporary cleanup failure records the `session_cleanup_failed` event without database details and retries after five minutes.
 
-Signed-in users land on `/stack`. The personal workspace allows one new stack and 50 saved software versions per account. Existing stacks remain readable. Software entry requires a preview, which expires after ten minutes. The preview keeps only an input fingerprint in the session. Workspace forms have a 4 KiB limit and a five-second transfer deadline. A rolling minute allows 120 write attempts per account, 240 per validated client address and 600 per Web replica. Requests with no validated address share a limit.
+Signed-in users land on `/stack`. Until the alert address is verified, the workspace allows one new stack and 50 saved versions. The Web role stores parsed previews in PostgreSQL and applies them using a one-time confirmation token tied to the current session and stack. Supported uploads and pasted input include Docker Compose, Kubernetes workload manifests, npm manifests, and npm lockfiles. The import preview displays the reconciliation details. Existing manually added entries are retained. Simple workspace forms have a 4 KiB limit and a five-second transfer deadline. A rolling minute allows 120 write attempts per account, 240 per validated address and 600 per Web replica. Requests with no validated address share a limit.
+
+## >_ Worker integrations
+
+Set `STACKWATCH_MONITORING_ENABLED=true` to enable catalog polling and matching. Mount a writable scratch volume of at least 512 MiB for `STACKWATCH_MONITORING_SCRATCH_DIR`. The Worker reads published data from `storage.googleapis.com`, `www.cisa.gov`, and `endoflife.date`.
+
+Set `STACKWATCH_SMTP_RELAY`, `STACKWATCH_SMTP_USERNAME`, `STACKWATCH_SMTP_PASSWORD`, `STACKWATCH_SMTP_SENDER` and `STACKWATCH_WEB_ORIGIN` together to enable mail. Keep the SMTP username and password in Secrets. The mailer uses authenticated implicit TLS on TCP 465, and notification links use the HTTPS Web origin. Verify the alert delivery channel in staging against the approved SMTP relay. Set `STACKWATCH_SITE_GRADING_ENABLED=true` after setting worker egress for the fixed public DNS resolver and HTTP Observatory.
+
+Scrape each role's internal `/metrics` endpoint. Worker metrics cover source freshness and availability, match-queue age and depth, SMTP send failures, and the most recent orphan-check outcome. The Web and Agents roles report OIDC discovery failures. Configure routing, the external heartbeat and uptime checks, and the backup and restore rehearsal in GitOps before production rollout.
+
+## >_ Deletion and orphan checks
+
+Set `STACKWATCH_AUDIT_PEPPER` and `STACKWATCH_UNENROLL_PATH` on Web together after verifying the configured Authentik flow. The pepper is a Secret. Closing an account requires fresh authentication and confirms the closed session before referring the user to Authentik.
+
+Run `stackwatch orphan-check` with the `sw_orphan` database URL, exact `STACKWATCH_OIDC_ISSUER`, `STACKWATCH_ORPHAN_TOKEN`, verified `STACKWATCH_ORPHAN_SUBJECT_FIELD`, `STACKWATCH_ORPHAN_EXCLUDED_GROUPS` (two comma-separated UUIDs), and `STACKWATCH_IMAGE_REVISION`. Use dry-run until the Authentik permission boundary, subject mapping, identity count and candidate guards are verified. Apply mode is enabled only by the explicitly configured `STACKWATCH_ORPHAN_APPLY=true`.
+
+## >_ Agents configuration
+
+Use the separate administrator OIDC client and the `sw_agents` database URL. Set `STACKWATCH_AGENT_DEFINITIONS` to a mounted read-only JSON file, `STACKWATCH_AGENT_MODELS` to the comma-separated pinned model IDs, `STACKWATCH_AGENT_DAILY_TOKENS` to the approved limit, and `STACKWATCH_ANTHROPIC_API_KEY` to the scoped workspace credential. Each definition includes `slug`, `name`, `model`, `description`, `system` and allowed repository path prefixes in `paths`. Disabling the settings closes Agents access. Only reviewed public repository text is available as chat context. The service records proposals for review.
 
 ## >_ Migration Job
 

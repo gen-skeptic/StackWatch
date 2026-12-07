@@ -22,7 +22,7 @@ use crate::web::stack::HardenedRouter;
 use crate::web::testing::{Actor, Reply, send_request};
 
 const CLIENT_ID: &str = "fixture-application";
-const FIXTURE_URL: &str = "https://app.example.test";
+pub(in crate::web) const FIXTURE_URL: &str = "https://app.example.test";
 const FIXTURE_CODE: &str = "fixture-code";
 const FIXTURE_SECRET: &str = "fixture-secret";
 const SUBJECT: &str = "fixture-subject";
@@ -73,11 +73,40 @@ fn callback(state: &State) -> AuthorizationResponse {
     AuthorizationResponse::parse(&query).unwrap()
 }
 
-struct FixtureProvider {
+pub(in crate::web) struct FixtureProvider {
     client: Oidc,
     issuer: String,
     accepted: Arc<std::sync::Mutex<Option<(Nonce, String)>>>,
+    extra_claims: Arc<std::sync::Mutex<serde_json::Map<String, Value>>>,
     server: tokio::task::JoinHandle<()>,
+}
+
+impl FixtureProvider {
+    pub(in crate::web) fn client(&self) -> Oidc {
+        Oidc::new(
+            &Issuer::parse(&self.issuer).unwrap(),
+            &BaseUrl::parse(FIXTURE_URL).unwrap(),
+            ClientId::new(CLIENT_ID),
+            ClientSecret::new(FIXTURE_SECRET),
+            self.client.http.clock.clone(),
+        )
+        .unwrap()
+    }
+
+    pub(in crate::web) fn authorize(&self, location: &Url, claims: Value) -> String {
+        let fields = location
+            .query_pairs()
+            .collect::<std::collections::HashMap<_, _>>();
+        *self.accepted.lock().unwrap() = Some((
+            Nonce::new(fields["nonce"].clone()),
+            fields["code_challenge"].to_string(),
+        ));
+        *self.extra_claims.lock().unwrap() = claims.as_object().unwrap().clone();
+        format!(
+            "{CALLBACK_PATH}?code={FIXTURE_CODE}&state={}",
+            fields["state"]
+        )
+    }
 }
 
 impl Drop for FixtureProvider {
@@ -86,7 +115,7 @@ impl Drop for FixtureProvider {
     }
 }
 
-async fn fixture_provider() -> FixtureProvider {
+pub(in crate::web) async fn fixture_provider() -> FixtureProvider {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let issuer_url = format!("http://{}/", listener.local_addr().unwrap());
     let issuer = Issuer::parse(&issuer_url).unwrap();
@@ -94,6 +123,8 @@ async fn fixture_provider() -> FixtureProvider {
     let authorized = Arc::new(std::sync::Mutex::new(None::<(Nonce, String)>));
     let token_grant = Arc::clone(&authorized);
     let token_issuer = issuer_url.clone();
+    let extra_claims = Arc::new(std::sync::Mutex::new(serde_json::Map::new()));
+    let token_extras = extra_claims.clone();
     let metadata = json!({
         "issuer": issuer_url,
         "authorization_endpoint": format!("{issuer_url}authorize"),
@@ -133,7 +164,7 @@ async fn fixture_provider() -> FixtureProvider {
                 let (nonce, challenge) = token_grant.lock().unwrap().clone().unwrap();
                 assert_eq!(verifier.challenge(), challenge);
                 let at_hash = URL_SAFE_NO_PAD.encode(&Sha256::digest(TOKEN.as_bytes())[..16]);
-                let token = sign_fixture(json!({
+                let mut claims = json!({
                     "iss": token_issuer,
                     "aud": CLIENT_ID,
                     "sub": SUBJECT,
@@ -141,7 +172,13 @@ async fn fixture_provider() -> FixtureProvider {
                     "at_hash": at_hash,
                     "exp": (now + time::Duration::minutes(5)).unix_timestamp(),
                     "iat": now.unix_timestamp(),
-                }));
+                    "auth_time": now.unix_timestamp(),
+                });
+                claims
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(token_extras.lock().unwrap().clone());
+                let token = sign_fixture(claims);
                 json_response(json!({
                     "token_type": "Bearer",
                     "id_token": token,
@@ -162,6 +199,7 @@ async fn fixture_provider() -> FixtureProvider {
         client,
         issuer: issuer_url,
         accepted: authorized,
+        extra_claims,
         server,
     }
 }
@@ -189,14 +227,17 @@ async fn authorizes_with_s256_and_verifies_identity_from_the_token_endpoint() {
         .build();
     let rejected = provider
         .client
-        .exchange(callback(&wrong_nonce.state), ConsumedLogin(wrong_nonce))
+        .exchange(
+            callback(&wrong_nonce.state),
+            ConsumedLogin(wrong_nonce, None),
+        )
         .await;
     assert!(matches!(rejected, Err(OidcError::InvalidIdentity)));
     let identity = provider
         .client
         .exchange(
             callback(&authorization.pending.state),
-            ConsumedLogin(authorization.pending),
+            ConsumedLogin(authorization.pending, None),
         )
         .await
         .unwrap();
@@ -246,7 +287,7 @@ async fn web_pool(pool: &PgPool) -> sqlx::Result<PgPool> {
 #[sqlx::test(migrations = false)]
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn only_one_matching_browser_callback_can_consume_state(pool: PgPool) -> sqlx::Result<()> {
-    let attempts = LoginAttempts(web_pool(&pool).await?);
+    let attempts = LoginAttempts::new(web_pool(&pool).await?);
     let pending = SignIn::generate();
     let response = callback(&pending.state);
     let nonce = pending.nonce.clone();
@@ -346,7 +387,7 @@ fn hidden_input<'a>(reply: &'a Reply, name: &str) -> &'a str {
         .0
 }
 
-async fn exercise_workspace(app: &HardenedRouter, cookie: &str) {
+async fn exercise_workspace(app: &HardenedRouter, cookie: &str, second_device: &str) {
     let stacks = browser_request(app, Method::GET, "/stack", Some(cookie)).await;
     assert_eq!(stacks.status, StatusCode::OK);
     assert_eq!(stacks.headers[header::CACHE_CONTROL], "no-store");
@@ -419,12 +460,16 @@ async fn exercise_workspace(app: &HardenedRouter, cookie: &str) {
         "/stack/new",
         cookie,
         FIXTURE_URL,
-        format!("name=Home+lab&csrf={csrf}"),
+        format!("name=Home+lab&continue_to=import&csrf={csrf}"),
     )
     .await;
     assert_eq!(created.status, StatusCode::SEE_OTHER);
-    let location = created.headers[header::LOCATION].to_str().unwrap();
+    let import_url = created.headers[header::LOCATION].to_str().unwrap();
+    let location = import_url.strip_suffix("/import").unwrap();
     assert!(location.starts_with("/stack/"));
+    let import_form = browser_request(app, Method::GET, import_url, Some(cookie)).await;
+    assert_eq!(import_form.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&import_form.body).contains("multipart/form-data"));
 
     let unknown = browser_request(app, Method::GET, "/stack/not-a-uuid", Some(cookie)).await;
     let missing = browser_request(app, Method::GET, "/missing", Some(cookie)).await;
@@ -475,12 +520,350 @@ async fn exercise_workspace(app: &HardenedRouter, cookie: &str) {
     let html = String::from_utf8_lossy(&detail.body);
     assert!(html.contains("Home lab"));
     assert_eq!(html.matches("1.2.3").count(), 1);
+    exercise_manifest_imports(app, cookie, location, csrf).await;
+    exercise_catalog_confirmation(app, cookie, second_device, location, csrf).await;
+}
+
+async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &str, csrf: &str) {
+    let compose = "services:\n  app:\n    image: nginx:1.26\n  db:\n    image: postgres:17";
+    let kubernetes = "kind: Deployment\nspec:\n  template:\n    spec:\n      containers: [{image: redis:7.4}]\n---\nkind: Secret\ndata: {private: synthetic-manifest-secret}";
+    let upload = format!(
+        "name=\"file\"; filename=\"docker-compose.prod.yml\"\r\nContent-Type: text/yaml\r\n\r\n{compose}"
+    );
+    let paste = format!("name=\"paste\"\r\n\r\n{kubernetes}");
+    for (kind, input, expected) in [
+        ("compose", upload, &["nginx", "postgres"][..]),
+        ("kubernetes", paste, &["redis"][..]),
+    ] {
+        let body = format!(
+            "--fixture\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{csrf}\r\n\
+             --fixture\r\nContent-Disposition: form-data; name=\"format\"\r\n\r\n{kind}\r\n\
+             --fixture\r\nContent-Disposition: form-data; name=\"label\"\r\n\r\n{kind} fixture\r\n\
+             --fixture\r\nContent-Disposition: form-data; {input}\r\n--fixture--\r\n"
+        );
+        let request = Request::post(format!("{stack}/import/preview"))
+            .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, FIXTURE_URL)
+            .header("sec-fetch-site", "same-origin")
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=fixture",
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let preview = send_request(app, Actor::Anonymous, request).await;
+        assert_eq!(preview.status, StatusCode::OK);
+        let html = String::from_utf8_lossy(&preview.body);
+        assert!(!html.contains("synthetic-manifest-secret"));
+        let before = browser_request(app, Method::GET, stack, Some(cookie)).await;
+        for image in expected {
+            assert!(html.contains(image));
+            assert!(!String::from_utf8_lossy(&before.body).contains(image));
+        }
+        confirm_inventory_preview(
+            app,
+            cookie,
+            &format!("{stack}/import/apply"),
+            csrf,
+            &preview,
+        )
+        .await;
+        let after = browser_request(app, Method::GET, stack, Some(cookie)).await;
+        for image in expected {
+            assert!(String::from_utf8_lossy(&after.body).contains(image));
+        }
+    }
+}
+
+async fn exercise_catalog_confirmation(
+    app: &HardenedRouter,
+    cookie: &str,
+    second_device: &str,
+    stack: &str,
+    csrf: &str,
+) {
+    let preview = workspace_form(
+        app,
+        &format!("{stack}/catalog/preview"),
+        cookie,
+        FIXTURE_URL,
+        format!("csrf={csrf}&ecosystem=npm&package=fixture-catalog&product=&version=3.5.0"),
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&preview.body).contains("3.5.0"));
+    let path = format!("{stack}/catalog/apply");
+    let other_form = browser_request(app, Method::GET, "/account", Some(second_device)).await;
+    let other_csrf = hidden_input(&other_form, "csrf");
+    let token = hidden_input(&preview, "confirmation");
+    let rejected = workspace_form(
+        app,
+        &path,
+        second_device,
+        FIXTURE_URL,
+        format!("csrf={other_csrf}&confirmation={token}"),
+    )
+    .await;
+    assert_eq!(rejected.status, StatusCode::CONFLICT);
+    confirm_inventory_preview(app, cookie, &path, csrf, &preview).await;
+    let after = browser_request(app, Method::GET, stack, Some(cookie)).await;
+    assert!(String::from_utf8_lossy(&after.body).contains("3.5.0"));
+}
+
+async fn confirm_inventory_preview(
+    app: &HardenedRouter,
+    cookie: &str,
+    path: &str,
+    csrf: &str,
+    preview: &Reply,
+) {
+    assert!(!String::from_utf8_lossy(&preview.body).contains("name=\"payload\""));
+    let wrong = format!("csrf={csrf}&confirmation=invalid");
+    let rejected = workspace_form(app, path, cookie, FIXTURE_URL, wrong).await;
+    assert_eq!(rejected.status, StatusCode::CONFLICT);
+
+    let token = hidden_input(preview, "confirmation");
+    let submitted = format!("csrf={csrf}&confirmation={token}");
+    let response = workspace_form(app, path, cookie, FIXTURE_URL, submitted.clone()).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    let replay = workspace_form(app, path, cookie, FIXTURE_URL, submitted).await;
+    assert_eq!(replay.status, StatusCode::CONFLICT);
+}
+
+async fn exercise_account(app: &HardenedRouter, cookie: &str, admin: &PgPool) -> sqlx::Result<()> {
+    let account = browser_request(app, Method::GET, "/account", Some(cookie)).await;
+    let csrf = hidden_input(&account, "csrf");
+    let sent = workspace_form(
+        app,
+        "/account/email",
+        cookie,
+        FIXTURE_URL,
+        format!("address=fixtures%40example.test&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(sent.status, StatusCode::OK);
+    let token: String =
+        sqlx::query_scalar("SELECT verification_token FROM app.notification WHERE kind = 'verify'")
+            .fetch_one(admin)
+            .await?;
+    let verified: bool =
+        sqlx::query_scalar("SELECT verified_at IS NOT NULL FROM app.email_address")
+            .fetch_one(admin)
+            .await?;
+    assert!(!verified);
+
+    let confirm = browser_request(
+        app,
+        Method::GET,
+        &format!("/verify-email?token={token}"),
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(confirm.status, StatusCode::OK);
+    let verify_body = format!("token={token}&csrf={csrf}");
+    let verified = workspace_form(
+        app,
+        "/verify-email",
+        cookie,
+        FIXTURE_URL,
+        verify_body.clone(),
+    )
+    .await;
+    assert_eq!(verified.status, StatusCode::SEE_OTHER);
+    let replay = workspace_form(app, "/verify-email", cookie, FIXTURE_URL, verify_body).await;
+    assert_eq!(replay.status, StatusCode::BAD_REQUEST);
+
+    let preferences = workspace_form(
+        app,
+        "/alerts",
+        cookie,
+        FIXTURE_URL,
+        format!("delivery=digest&kev=on&lead=45&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(preferences.status, StatusCode::SEE_OTHER);
+    let stored: (String, i32, Vec<String>) =
+        sqlx::query_as("SELECT delivery, eol_lead_days, kinds FROM app.alert_preference")
+            .fetch_one(admin)
+            .await?;
+    assert_eq!(stored, ("digest".into(), 45, vec!["kev".into()]));
+
+    let created = workspace_form(
+        app,
+        "/teams",
+        cookie,
+        FIXTURE_URL,
+        format!("name=Lab+team&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::SEE_OTHER);
+    let team = browser_request(
+        app,
+        Method::GET,
+        created.headers[header::LOCATION].to_str().unwrap(),
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(team.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&team.body).contains("Lab team"));
+
+    let exported = workspace_form(
+        app,
+        "/account/export",
+        cookie,
+        FIXTURE_URL,
+        format!("csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(exported.status, StatusCode::OK);
+    assert_eq!(exported.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(exported.headers[header::CONTENT_TYPE], "application/json");
+    let json: Value = serde_json::from_slice(&exported.body).unwrap();
+    let versions: std::collections::BTreeSet<_> = json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["version_spec"].as_str().unwrap())
+        .collect();
+    assert_eq!(versions, ["1.2.3", "1.26", "17", "3.5.0", "7.4"].into());
+    assert_eq!(json["sites"], json!([]));
+    Ok(())
+}
+
+async fn exercise_step_up(
+    app: &HardenedRouter,
+    cookie: &str,
+    provider: &FixtureProvider,
+) -> String {
+    let beginning = browser_request(app, Method::GET, "/account/reauth", Some(cookie)).await;
+    assert_eq!(beginning.status, StatusCode::SEE_OTHER);
+    let pending = response_cookie(&beginning, "__Host-stackwatch-login=");
+    let authorize = Url::parse(beginning.headers[header::LOCATION].to_str().unwrap()).unwrap();
+    let fields = authorize
+        .query_pairs()
+        .collect::<std::collections::HashMap<_, _>>();
+    assert_eq!(fields["prompt"], "login");
+    assert_eq!(fields["max_age"], "0");
+    *provider.accepted.lock().unwrap() = Some((
+        Nonce::new(fields["nonce"].clone()),
+        fields["code_challenge"].to_string(),
+    ));
+    let callback = format!(
+        "{CALLBACK_PATH}?code={FIXTURE_CODE}&state={}",
+        fields["state"]
+    );
+    let cookies = format!("{pending}; {cookie}");
+    let step_up = browser_request(app, Method::GET, &callback, Some(&cookies)).await;
+    assert_eq!(step_up.status, StatusCode::SEE_OTHER);
+    assert_eq!(step_up.headers[header::LOCATION], "/account/delete");
+    let rotated = response_cookie(&step_up, "__Host-stackwatch=");
+    assert!(rotated != cookie);
+    let revoked = browser_request(app, Method::GET, "/account", Some(cookie)).await;
+    assert_eq!(revoked.status, StatusCode::SEE_OTHER);
+    let ready = browser_request(app, Method::GET, "/account/delete", Some(&rotated)).await;
+    assert_eq!(ready.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&ready.body).contains("Permanently delete account"));
+    rotated
+}
+
+async fn fixture_sign_in(app: &HardenedRouter, provider: &FixtureProvider) -> String {
+    let login = browser_request(app, Method::GET, "/login", None).await;
+    assert_eq!(login.status, StatusCode::SEE_OTHER);
+    let pending = response_cookie(&login, "__Host-stackwatch-login=");
+    let authorize = Url::parse(login.headers[header::LOCATION].to_str().unwrap()).unwrap();
+    let fields = authorize
+        .query_pairs()
+        .collect::<std::collections::HashMap<_, _>>();
+    *provider.accepted.lock().unwrap() = Some((
+        Nonce::new(fields["nonce"].clone()),
+        fields["code_challenge"].to_string(),
+    ));
+    let callback = format!(
+        "{CALLBACK_PATH}?code={FIXTURE_CODE}&state={}",
+        fields["state"]
+    );
+    let session = browser_request(app, Method::GET, &callback, Some(&pending)).await;
+    assert_eq!(session.status, StatusCode::SEE_OTHER);
+    assert_eq!(session.headers[header::LOCATION], "/stack");
+    response_cookie(&session, "__Host-stackwatch=")
+}
+
+async fn exercise_session_cleanup(
+    app: &HardenedRouter,
+    provider: &FixtureProvider,
+    admin: &PgPool,
+) -> sqlx::Result<()> {
+    let active = fixture_sign_in(app, provider).await;
+    let second_device = fixture_sign_in(app, provider).await;
+    let account = browser_request(app, Method::GET, "/account", Some(&active)).await;
+    let csrf = hidden_input(&account, "csrf");
+    let ended = workspace_form(
+        app,
+        "/account/sign-out-all",
+        &active,
+        FIXTURE_URL,
+        format!("csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(ended.status, StatusCode::OK);
+    assert_eq!(ended.headers["clear-site-data"], "\"cache\", \"storage\"");
+    for cookie in [&active, &second_device] {
+        let rejected = browser_request(app, Method::GET, "/account", Some(cookie)).await;
+        assert_eq!(rejected.headers[header::LOCATION], "/login");
+    }
+
+    let active = fixture_sign_in(app, provider).await;
+    let second_device = fixture_sign_in(app, provider).await;
+    let account = browser_request(app, Method::GET, "/account", Some(&active)).await;
+    let csrf = hidden_input(&account, "csrf");
+    let unfresh = workspace_form(
+        app,
+        "/account/delete",
+        &active,
+        FIXTURE_URL,
+        format!("confirmation=delete&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(unfresh.headers[header::LOCATION], "/account/delete");
+    let active = exercise_step_up(app, &active, provider).await;
+    let confirm = browser_request(app, Method::GET, "/account/delete", Some(&active)).await;
+    let csrf = hidden_input(&confirm, "csrf");
+    let deleted = workspace_form(
+        app,
+        "/account/delete",
+        &active,
+        FIXTURE_URL,
+        format!("confirmation=delete&csrf={csrf}"),
+    )
+    .await;
+    assert_eq!(deleted.status, StatusCode::OK);
+    assert_eq!(deleted.headers["clear-site-data"], "\"cache\", \"storage\"");
+    let html = std::str::from_utf8(&deleted.body).unwrap();
+    assert!(html.contains("Your StackWatch account has been deleted"));
+    let issuer = Url::parse(&provider.issuer).unwrap();
+    let unenroll = issuer.join("/if/flow/test-unenrollment/").unwrap();
+    assert!(html.contains(unenroll.as_str()));
+    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM app.app_user")
+        .fetch_one(admin)
+        .await?;
+    assert_eq!(users, 0);
+    let owned_sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions.session_owner")
+        .fetch_one(admin)
+        .await?;
+    assert_eq!(owned_sessions, 0);
+    for cookie in [&active, &second_device] {
+        let rejected = browser_request(app, Method::GET, "/account", Some(cookie)).await;
+        assert_eq!(rejected.headers[header::LOCATION], "/login");
+    }
+    Ok(())
 }
 
 #[sqlx::test(migrations = false)]
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -> sqlx::Result<()> {
     let database = web_pool(&pool).await?;
+    sqlx::query("INSERT INTO catalog.package (ecosystem, package_key, name) VALUES ('npm', 'fixture-catalog', 'Fixture catalog entry')")
+        .execute(&pool).await?;
     let provider = fixture_provider().await;
     let client = Oidc::new(
         &Issuer::parse(&provider.issuer).unwrap(),
@@ -500,6 +883,10 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             limiter: Default::default(),
         },
         database.clone(),
+        crate::web::account::DeletionConfig::new(
+            "synthetic-pepper-for-the-disposable-test".into(),
+            "/if/flow/test-unenrollment/".into(),
+        ),
     );
 
     let anonymous = browser_request(&app, Method::GET, "/account", None).await;
@@ -539,7 +926,10 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             .unwrap()
             .contains("You’re signed in")
     );
-    exercise_workspace(&app, &active).await;
+    let second_device = fixture_sign_in(&app, &provider).await;
+    exercise_workspace(&app, &active, &second_device).await;
+    exercise_account(&app, &active, &pool).await?;
+    let active = exercise_step_up(&app, &active, &provider).await;
 
     let stylesheet = format!("/static/{}", crate::assets::STYLESHEET_FILE);
     let asset = browser_request(&app, Method::GET, &stylesheet, Some(&active)).await;
@@ -562,6 +952,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
     assert!(!logout_page.contains("id_token_hint"));
     let revoked = browser_request(&app, Method::GET, "/account", Some(&active)).await;
     assert_eq!(revoked.status, StatusCode::SEE_OTHER);
+    exercise_session_cleanup(&app, &provider, &pool).await?;
     database.close().await;
     Ok(())
 }

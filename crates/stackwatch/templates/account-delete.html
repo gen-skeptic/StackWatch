@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list">
+  <h1>Delete your account</h1>
+  <p>Deleting your account permanently removes your personal stacks and signs you out on every device. Transfer ownership of shared teams with other members before completing this action.</p>
+  {% if fresh %}
+  <form method="post" action="/account/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="deletion-confirmation">Type delete to confirm</label>
+    <input id="deletion-confirmation" name="confirmation" required autocomplete="off">
+    <button type="submit" class="button">Permanently delete account</button>
+  </form>
+  {% else %}
+  <p><a class="button button-primary" href="/account/reauth">Sign in again to continue</a></p>
+  {% endif %}
+  <p><a href="/account">Cancel</a></p>
+</section>
+{% endblock %}

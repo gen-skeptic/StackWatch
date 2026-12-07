@@ -14,7 +14,11 @@ pub mod clock;
 pub mod config;
 pub mod database;
 pub mod logging;
+pub(crate) mod mail;
+pub(crate) mod monitoring;
+pub mod orphan;
 pub mod roles;
+pub(crate) mod site_grading;
 pub mod ui;
 pub mod web;
 

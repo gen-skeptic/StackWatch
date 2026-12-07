@@ -21,6 +21,7 @@ mod tests;
 const COOKIE_NAME: &str = "__Host-stackwatch";
 const IDLE_EXPIRY: Expiry = Expiry::OnInactivity(Duration::hours(1));
 const USER_KEY: &str = "user_id";
+const STEP_UP_KEY: &str = "account_auth_time";
 const CSRF_KEY: &str = "csrf_token";
 const SESSION_DATABASE_ERROR: &str = "web session storage failed";
 const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(86_400);
@@ -90,16 +91,73 @@ pub async fn sign_in(
         .await
         .map_err(|_| SessionError)?;
 
+    replace_session(session, UserId(id), None).await?;
+    Ok(UserId(id))
+}
+
+async fn replace_session(
+    session: &Session,
+    user: UserId,
+    auth_time: Option<i64>,
+) -> Result<(), SessionError> {
     session.cycle_id().await.map_err(|_| SessionError)?;
     session.clear().await;
     session.set_expiry(Some(IDLE_EXPIRY));
     session
-        .insert(USER_KEY, id.to_string())
+        .insert(USER_KEY, user.0.to_string())
         .await
         .map_err(|_| SessionError)?;
+    if let Some(auth_time) = auth_time {
+        session
+            .insert(STEP_UP_KEY, auth_time)
+            .await
+            .map_err(|_| SessionError)?;
+    }
     form_token(session).await?;
     session.save().await.map_err(|_| SessionError)?;
-    Ok(UserId(id))
+    Ok(())
+}
+
+/// Only a freshly authenticated, identical upstream identity may step up the session.
+pub(super) async fn step_up(
+    store: &WebSessionStore,
+    session: &Session,
+    expected: Uuid,
+    issuer: &str,
+    subject: &str,
+    auth_time: i64,
+) -> Result<bool, SessionError> {
+    let user = UserId(expected);
+    if user_id(session).await? != Some(user) {
+        return Ok(false);
+    }
+
+    let mut tx = store.0.begin().await.map_err(|_| SessionError)?;
+    query("SELECT pg_catalog.set_config('app.user_id', $1, true)")
+        .bind(expected.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| SessionError)?;
+    let matches = query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM app.app_user
+            WHERE id = $1 AND idp_issuer = $2 AND idp_subject = $3)",
+    )
+    .bind(expected)
+    .bind(issuer)
+    .bind(subject)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| SessionError)?;
+    tx.commit().await.map_err(|_| SessionError)?;
+
+    if matches {
+        replace_session(session, user, Some(auth_time)).await?;
+    }
+    Ok(matches)
+}
+
+pub(super) async fn step_up_time(session: &Session) -> Result<Option<i64>, SessionError> {
+    session.get(STEP_UP_KEY).await.map_err(|_| SessionError)
 }
 
 /// Existing authenticated sessions receive a token the first time they open a form.
@@ -140,7 +198,7 @@ pub async fn sign_out(session: &Session) -> Result<HeaderValue, SessionError> {
     )))
 }
 
-fn digest(id: &Id) -> Vec<u8> {
+pub(super) fn digest(id: &Id) -> Vec<u8> {
     Sha256::digest(id.to_string().as_bytes()).to_vec()
 }
 
@@ -266,6 +324,10 @@ impl ExpiredDeletion for WebSessionStore {
         .execute(&self.0)
         .await
         .map_err(database_error)?;
+        query("SELECT sessions.purge_inventory_previews()")
+            .execute(&self.0)
+            .await
+            .map_err(database_error)?;
         Ok(())
     }
 }

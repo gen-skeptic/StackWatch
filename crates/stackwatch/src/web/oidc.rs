@@ -13,12 +13,13 @@ use sqlx::PgPool;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 use url::{Origin, Url, form_urlencoded};
+use uuid::Uuid;
 
 use crate::clock::SharedClock;
 use crate::config::{BaseUrl, Issuer};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 pub const CALLBACK_PATH: &str = "/auth/callback";
 pub const LOGIN_LIFETIME_SECONDS: i32 = 600;
@@ -72,7 +73,13 @@ impl AuthorizationResponse {
     }
 }
 
-pub struct ConsumedLogin(SignIn);
+pub struct ConsumedLogin(SignIn, Option<Uuid>);
+
+impl ConsumedLogin {
+    pub(super) fn step_up_user(&self) -> Option<Uuid> {
+        self.1
+    }
+}
 
 /// An opaque browser cookie value. Only its digest is stored in PostgreSQL.
 pub struct BrowserKey(State);
@@ -92,35 +99,50 @@ impl BrowserKey {
 }
 
 #[derive(Clone)]
-pub struct LoginAttempts(PgPool);
+pub struct LoginAttempts(PgPool, &'static str);
 
 impl LoginAttempts {
     pub fn new(pool: PgPool) -> Self {
-        Self(pool)
+        Self(pool, "sessions.oidc_login_attempt")
+    }
+
+    pub(crate) fn for_agents(pool: PgPool) -> Self {
+        Self(pool, "agents.oidc_login_attempt")
     }
 
     /// Persist the state before returning a redirect and any browser cookie.
     pub async fn save(&self, pending: SignIn) -> Result<BrowserKey, OidcError> {
+        self.save_for(pending, None).await
+    }
+
+    pub(super) async fn save_for(
+        &self,
+        pending: SignIn,
+        step_up_user: Option<Uuid>,
+    ) -> Result<BrowserKey, OidcError> {
         let key = BrowserKey(State::generate());
         let mut tx = self.0.begin().await.map_err(|_| OidcError::Storage)?;
         // Prune abandoned and expired transactions on the next login.
-        sqlx::query(
-            "DELETE FROM sessions.oidc_login_attempt
-             WHERE expires_at <= pg_catalog.now()",
-        )
+        // The table identifier is a crate-owned constant selected in the constructor.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {} WHERE expires_at <= pg_catalog.now()",
+            self.1
+        )))
         .execute(&mut *tx)
         .await
         .map_err(|_| OidcError::Storage)?;
-        sqlx::query(
-            "INSERT INTO sessions.oidc_login_attempt
-                    (browser_key, state_key, nonce, verifier, expires_at)
-             VALUES ($1, $2, $3, $4, pg_catalog.now() + $5 * interval '1 second')",
-        )
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {}
+                    (browser_key, state_key, nonce, verifier, expires_at, step_up_user)
+             VALUES ($1, $2, $3, $4, pg_catalog.now() + $5 * interval '1 second', $6)",
+            self.1
+        )))
         .bind(digest(key.value()))
         .bind(digest(pending.state.expose()))
         .bind(pending.nonce.expose())
         .bind(pending.pkce_verifier.expose())
         .bind(LOGIN_LIFETIME_SECONDS)
+        .bind(step_up_user)
         .execute(&mut *tx)
         .await
         .map_err(|_| OidcError::Storage)?;
@@ -138,18 +160,20 @@ impl LoginAttempts {
         if state.is_empty() || state.len() > 128 {
             return Ok(None);
         }
-        let attempt = sqlx::query_as::<_, (String, String)>(
-            "DELETE FROM sessions.oidc_login_attempt
+        let attempt =
+            sqlx::query_as::<_, (String, String, Option<Uuid>)>(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM {}
              WHERE browser_key = $1 AND state_key = $2 AND expires_at > pg_catalog.now()
-             RETURNING nonce, verifier",
-        )
-        .bind(digest(key.value()))
-        .bind(digest(state))
-        .fetch_optional(&self.0)
-        .await
-        .map_err(|_| OidcError::Storage)?;
+             RETURNING nonce, verifier, step_up_user",
+                self.1
+            )))
+            .bind(digest(key.value()))
+            .bind(digest(state))
+            .fetch_optional(&self.0)
+            .await
+            .map_err(|_| OidcError::Storage)?;
         attempt
-            .map(|(nonce, verifier)| {
+            .map(|(nonce, verifier, step_up_user)| {
                 let verifier = PkceVerifier::new(verifier).map_err(|_| OidcError::Storage)?;
                 Ok(ConsumedLogin(
                     SignIn::builder()
@@ -157,10 +181,30 @@ impl LoginAttempts {
                         .nonce(Nonce::new(nonce))
                         .pkce_verifier(verifier)
                         .build(),
+                    step_up_user,
                 ))
             })
             .transpose()
     }
+}
+
+// Configured group and MFA checks fail closed on an oversized or ill-typed claim.
+fn small_string_claim(claims: &serde_json::Value, name: &str) -> Vec<String> {
+    let Some(list) = claims.get(name).and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    if list.len() > 64 {
+        return Vec::new();
+    }
+    list.iter()
+        .map(|entry| {
+            entry
+                .as_str()
+                .filter(|value| value.len() <= 128)
+                .map(str::to_owned)
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
 }
 
 fn digest(value: &str) -> [u8; 32] {
@@ -171,6 +215,9 @@ fn digest(value: &str) -> [u8; 32] {
 pub struct VerifiedIdentity {
     pub issuer: String,
     pub subject: String,
+    pub auth_time: Option<i64>,
+    pub groups: Vec<String>,
+    pub amr: Vec<String>,
 }
 
 // Keep upstream responses, claims and credentials out of error details.
@@ -231,6 +278,27 @@ impl Oidc {
             url: start.url,
             pending: start.sign_in,
         })
+    }
+
+    pub(super) async fn authorize_step_up(&self) -> Result<Authorization, OidcError> {
+        let mut authorization = self.authorize().await?;
+        authorization
+            .url
+            .query_pairs_mut()
+            .append_pair("prompt", "login")
+            .append_pair("max_age", "0");
+        Ok(authorization)
+    }
+
+    pub(super) fn is_fresh_authentication(&self, authentication: i64) -> bool {
+        let now = self.http.clock.now().unix_timestamp();
+        authentication >= now.saturating_sub(300) && authentication <= now.saturating_add(30)
+    }
+
+    pub(super) fn same_provider_url(&self, path: &str) -> Url {
+        let mut endpoint = self.issuer.url().clone();
+        endpoint.set_path(path);
+        endpoint
     }
 
     pub async fn end_session_url(&self) -> Option<Url> {
@@ -298,6 +366,9 @@ impl Oidc {
         Ok(VerifiedIdentity {
             issuer: self.issuer.as_str().to_owned(),
             subject: subject.to_owned(),
+            auth_time: claims.get("auth_time").and_then(serde_json::Value::as_i64),
+            groups: small_string_claim(&claims, "groups"),
+            amr: small_string_claim(&claims, "amr"),
         })
     }
 
@@ -318,7 +389,9 @@ impl Oidc {
         }
         // Apply backoff before the await so a cancelled request still counts.
         cache.retry_after = Some(now + REFRESH_INTERVAL);
-        let provider = self.discover().await?;
+        let provider = self.discover().await.inspect_err(|_| {
+            super::internal::record_oidc_discovery_failure();
+        })?;
         if replace.is_none() {
             cache.retry_after = None;
         }

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="version-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <a href="/stack/{{ stack.id }}/catalog">Search software</a> / <span aria-current="page">Version</span></nav>
+  <h1 id="version-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Add {{ choice.name }}</h1>
+  {% if let Some(message) = error %}
+  <p class="notice notice-error" role="alert"><strong class="word">Error</strong> {{ message }}</p>
+  {% endif %}
+  <form class="form" method="post" action="/stack/{{ stack.id }}/catalog/preview">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="ecosystem" value="{{ choice.ecosystem }}">
+    <input type="hidden" name="package" value="{{ choice.package_key }}">
+    <input type="hidden" name="product" value="{{ choice.product_id }}">
+    <div class="field">
+      <label for="catalog-version">Version</label>
+      <p class="hint" id="version-hint">Use the exact version you run to check affected releases.</p>
+      <input id="catalog-version" type="text" name="version" maxlength="128" value="{{ version }}" required aria-describedby="version-hint">
+    </div>
+    <div class="actions"><button class="button button-primary" type="submit">Preview item</button><a class="button button-link" href="/stack/{{ stack.id }}/catalog">Cancel</a></div>
+  </form>
+</section>
+{% endblock %}

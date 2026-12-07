@@ -45,6 +45,13 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 }
 
 impl Routes {
+    pub(super) fn with_admin_sessions(self, state: super::admin_console::Console) -> Self {
+        Self(
+            self.0
+                .route_layer(from_fn_with_state(state, super::admin_console::load_admin)),
+        )
+    }
+
     pub(crate) fn merge(self, other: Self) -> Self {
         Self(self.0.merge(other.0))
     }

@@ -3,6 +3,8 @@
 use sqlx::{PgPool, Postgres, Transaction, query, query_as};
 use uuid::Uuid;
 
+pub(crate) mod inventory;
+
 pub const STACK_ITEM_NAME_MAX: usize = 160;
 pub const STACK_ITEM_VERSION_MAX: usize = 80;
 
@@ -26,6 +28,26 @@ pub struct StackItem {
     pub id: Uuid,
     pub raw_name: String,
     pub version_spec: String,
+    pub monitoring_status: String,
+    pub checked_on: Option<String>,
+    pub finding_id: Option<Uuid>,
+    pub needs_lockfile: bool,
+}
+
+impl StackItem {
+    pub fn monitoring_label(&self) -> &'static str {
+        match self.monitoring_status.as_str() {
+            "malware" => "Malicious package",
+            "kev" => "Actively exploited",
+            "vuln" => "Known vulnerability",
+            "eol_reached" => "End of life",
+            "eol_soon" => "End of life soon",
+            "checked" => "No known issues",
+            "partly_checked" => "Partly checked",
+            "not_matched" => "Not matched",
+            _ => "Not checked yet",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,6 +61,10 @@ pub enum WorkspaceWrite<T> {
 pub struct WebTransaction(Transaction<'static, Postgres>);
 
 impl WebTransaction {
+    pub(crate) fn connection(&mut self) -> &mut sqlx::PgConnection {
+        &mut self.0
+    }
+
     /// Use a `sw_web` request pool and the authenticated session's user ID.
     pub async fn begin(pool: &PgPool, user: UserId) -> sqlx::Result<Self> {
         let mut transaction = pool.begin().await?;
@@ -124,8 +150,45 @@ impl WebTransaction {
 
     pub async fn stack_items(&mut self, stack_id: Uuid) -> sqlx::Result<Vec<StackItem>> {
         query_as(
-            "SELECT id, raw_name, version_spec FROM app.stack_item
-              WHERE stack_id = $1 ORDER BY raw_name, version_spec, id",
+            "WITH fresh_source AS (
+                 SELECT source FROM catalog.source_state
+                  WHERE status = 'ready' AND last_success_at > pg_catalog.now() -
+                        CASE source WHEN 'eol' THEN interval '24 hours' ELSE interval '3 hours' END
+             )
+             SELECT item.id, item.raw_name, item.version_spec,
+                    CASE WHEN issue.id IS NOT NULL THEN issue.label
+                         WHEN checked.status IS NULL THEN 'pending'
+                         WHEN checked.status = 'not_matched' THEN checked.status
+                         WHEN main.source IS NULL OR (kev.source IS NULL AND
+                              (item.kind = 'package' OR item.import_id IS NULL))
+                              OR checked.checked_at <= pg_catalog.now() -
+                                  CASE item.kind WHEN 'package' THEN interval '3 hours' ELSE interval '24 hours' END
+                              THEN 'partly_checked'
+                         ELSE checked.status END AS monitoring_status,
+                    pg_catalog.to_char(checked.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS checked_on,
+                    issue.id AS finding_id,
+                    (item.kind = 'package' AND item.resolution = 'range') AS needs_lockfile
+               FROM app.stack_item AS item
+               LEFT JOIN app.item_check AS checked ON checked.stack_item_id = item.id AND
+                    checked.version = COALESCE(item.version_resolved, item.version_spec)
+               LEFT JOIN fresh_source AS main ON main.source = CASE item.kind WHEN 'product' THEN 'eol'
+                    ELSE CASE item.ecosystem WHEN 'crates.io' THEN 'osv-crates' ELSE 'osv-' || item.ecosystem END END
+               LEFT JOIN fresh_source AS kev ON kev.source = 'kev'
+               LEFT JOIN LATERAL (
+                   SELECT finding.id, CASE WHEN finding.kind = 'eol' THEN CASE
+                             WHEN finding.evidence->>'status' = 'eol_reached' OR
+                                  finding.evidence->>'eol_date' <= pg_catalog.to_char(
+                                      pg_catalog.now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+                             THEN 'eol_reached' ELSE 'eol_soon' END ELSE finding.kind END AS label
+                     FROM app.finding AS finding
+                    WHERE finding.stack_item_id = item.id AND finding.state <> 'resolved'
+                      AND finding.evidence->>'evaluated_version' = COALESCE(item.version_resolved, item.version_spec)
+                    ORDER BY CASE finding.kind WHEN 'malware' THEN 1 WHEN 'kev' THEN 2
+                                 WHEN 'vuln' THEN 3 ELSE 4 END, finding.id
+                    LIMIT 1
+               ) AS issue ON true
+              WHERE item.stack_id = $1 AND item.removed_at IS NULL
+              ORDER BY item.raw_name, item.version_spec, item.id",
         )
         .bind(stack_id)
         .fetch_all(&mut *self.0)
@@ -189,7 +252,8 @@ impl WebTransaction {
         let created = query_as(
             "INSERT INTO app.stack_item (stack_id, raw_name, item_key, version_spec)
              VALUES ($1, $2, $3, $4)
-             RETURNING id, raw_name, version_spec",
+             RETURNING id, raw_name, version_spec, 'pending'::text AS monitoring_status,
+                       NULL::text AS checked_on, NULL::uuid AS finding_id, false AS needs_lockfile",
         )
         .bind(stack_id)
         .bind(raw_name)
