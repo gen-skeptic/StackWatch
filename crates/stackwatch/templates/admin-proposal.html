@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list">
+  <p><a href="/agents">Back to agents</a></p>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Review proposal</h1>
+  <p>Review the patch and apply approved changes through a pull request.</p>
+  <dl class="kv"><dt>Path</dt><dd>{{ proposal.path }}</dd><dt>SHA-256</dt><dd class="mono">{{ proposal.digest }}</dd></dl>
+  <pre class="panel-cut" tabindex="0"><code>{{ proposal.patch }}</code></pre>
+</section>
+{% endblock %}

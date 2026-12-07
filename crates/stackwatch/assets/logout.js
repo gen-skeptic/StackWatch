@@ -1,5 +1,14 @@
 async function finishSignOut() {
     try {
+        if ("serviceWorker" in navigator) {
+            const registrations = await navigator.serviceWorker.getRegistrations();
+            await Promise.allSettled(registrations.map((registration) => registration.unregister()));
+        }
+    } catch {
+        // The response also asks the browser to clear storage.
+    }
+
+    try {
         window.localStorage.clear();
     } catch {
         // The response also asks the browser to clear storage.

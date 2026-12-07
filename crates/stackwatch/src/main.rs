@@ -1,4 +1,4 @@
-//! `stackwatch serve | worker | agents | migrate`: one binary.
+//! `stackwatch serve | worker | agents | migrate | orphan-check`: one binary.
 //!
 //! Configuration comes from the environment (see `stackwatch::config`).
 //! Application events are structured JSON on stdout.
@@ -33,6 +33,8 @@ enum Command {
     Agents,
     /// Apply embedded database migrations and exit.
     Migrate,
+    /// Check for orphaned sign-in accounts with the intended scoped credential.
+    OrphanCheck,
 }
 
 fn main() -> ExitCode {
@@ -51,9 +53,16 @@ fn main() -> ExitCode {
         Command::Serve => Some(Role::Serve),
         Command::Worker => Some(Role::Worker),
         Command::Agents => Some(Role::Agents),
-        Command::Migrate => None,
+        Command::Migrate | Command::OrphanCheck => None,
     };
-    let name = role.map_or("migrate", Role::name);
+    let name = role.map_or(
+        if command == Command::OrphanCheck {
+            "orphan-check"
+        } else {
+            "migrate"
+        },
+        Role::name,
+    );
     let _logs = logging::init(name);
     info!(target: TARGET, event = "starting", role = name);
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -68,6 +77,7 @@ fn main() -> ExitCode {
     };
     match role {
         Some(role) => runtime.block_on(run(role)),
+        None if command == Command::OrphanCheck => runtime.block_on(orphan_check()),
         None => runtime.block_on(migrate()),
     }
 }
@@ -126,6 +136,55 @@ async fn migrate() -> ExitCode {
     }
 }
 
+async fn orphan_check() -> ExitCode {
+    use stackwatch::orphan::{OrphanConfig, run_configured};
+    let get = |name: &str| std::env::var(name).ok();
+    let config = (|| {
+        let database = DatabaseUrl::load(get).ok()?;
+        let raw_groups = get("STACKWATCH_ORPHAN_EXCLUDED_GROUPS")?;
+        let groups = raw_groups
+            .split(',')
+            .map(str::trim)
+            .map(str::parse)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?
+            .try_into()
+            .ok()?;
+        let apply = match get("STACKWATCH_ORPHAN_APPLY").as_deref() {
+            Some("true") => true,
+            None | Some("false") => false,
+            _ => return None,
+        };
+        let options = OrphanConfig::new(
+            &get("STACKWATCH_OIDC_ISSUER")?,
+            get("STACKWATCH_ORPHAN_TOKEN")?,
+            get("STACKWATCH_ORPHAN_SUBJECT_FIELD")?.parse().ok()?,
+            groups,
+            &get("STACKWATCH_IMAGE_REVISION")?,
+            apply,
+        )
+        .ok()?;
+        Some((database, options))
+    })();
+    let Some((database, options)) = config else {
+        error!(target: TARGET, event = "configuration_invalid", role = "orphan-check");
+        return ExitCode::from(2);
+    };
+    match run_configured(database, &options).await {
+        Ok(report) => {
+            println!(
+                "{}",
+                serde_json::to_string(&report).expect("aggregate serializes")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(_) => {
+            error!(target: TARGET, event = "orphan_check_failed", role = "orphan-check");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Registers both handlers before listeners are announced.
 fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
     use tokio::signal::unix::{SignalKind, signal};
@@ -156,6 +215,7 @@ mod tests {
             ("worker", Command::Worker),
             ("agents", Command::Agents),
             ("migrate", Command::Migrate),
+            ("orphan-check", Command::OrphanCheck),
         ] {
             let cli = Cli::try_parse_from(["stackwatch", arg]).unwrap();
             assert_eq!(cli.command, expected);

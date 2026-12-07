@@ -70,7 +70,7 @@ StackWatch reads public, keyless sources and matches them against your stack.
 
 ## >_ Sign-in and privacy
 
-These are design commitments from the [architecture](docs/architecture.md). The last one is already built; the rest arrive with the features they belong to.
+These commitments guide StackWatch's implementation and deployment. [Architecture](docs/architecture.md)
 
 - **A sign-in service of its own.** StackWatch will have a dedicated Authentik instance used only for its public accounts, kept separate from every other service. People will sign up with Google, GitHub or Microsoft Entra ID.
 - **Your stack stays with StackWatch.** Matching is local, alert emails will name no software, and backups are encrypted before they leave, with a key the operator holds.
@@ -83,19 +83,23 @@ The full list of what leaves StackWatch, and why, is in the architecture's "What
 
 ## >_ Status
 
-**StackWatch is in guarded testing.** Signed-in users can create a personal stack and save software names and versions. Vulnerability monitoring and email alerts are planned for a later release.
+**StackWatch is in guarded testing.** The application supports personal and shared inventory, imports, vulnerability and end-of-life findings, and notification preferences. Feed polling, mail delivery, site checks and the separate Agents console require their operator settings.
 
-**Built and on `main`:**
+**Application capabilities:**
 
 - **The service skeleton.** One binary with `serve`, `worker` and `agents` roles. Settings are checked at startup, and secrets never reach the logs.
 - **The request path.** A strict content security policy and security headers, one authorization layer, the "unseen is not found" rule, and error pages that reveal nothing.
 - **Operations.** A separate internal port for `/healthz`, `/readyz` and `/metrics`, visitor addresses taken only from trusted proxies, request-header and drain deadlines, and structured JSON logs with no tokens, cookies, addresses or pasted content.
 - **The database.** Embedded migrations with lock and statement timeouts, the schema and role baseline, and tenant row-level security.
-- **Sign-in and inventory.** The web role uses the configured Authentik issuer and durable sessions. The personal workspace lists saved software and requires a preview before adding a version.
+- **Sign-in and inventory.** The Web role uses the configured Authentik issuer and durable sessions. Add software individually or upload a file or paste its contents. StackWatch previews changes before applying a Docker Compose, Kubernetes YAML or JSON, npm manifest, or npm lockfile import.
+- **Monitoring and delivery.** The worker reads OSV, CISA KEV and endoflife.date. Findings show their source and can be acknowledged. Verified alert addresses can receive immediate or digest notifications.
+- **Account and workspace controls.** Shared-team invitations and roles scope stack access. Account settings include JSON export, session revocation and account closure when the identity handoff is configured.
+- **Verified sites and the installable app.** Sites use DNS ownership checks before HTTP Observatory grading. The installable web app caches its offline page and offers device, Mocha and Latte themes.
+- **Agents.** The separate administrator role uses its own OIDC client and database role. It streams configured agent responses and saves proposals for review.
 - **The interface foundation.** The stylesheet, self-hosted fonts, the base layout and light and dark themes that follow the device.
 - **Delivery.** A release image built from `main`, signed with build provenance and an SBOM attestation, and verified before it is recorded for promotion.
 
-**Next** are the catalog and ingest, matching, imports, and alerting. The plan is in [docs/sprint-plan.md](docs/sprint-plan.md).
+See the [configuration runbook](docs/runbook/configuration.md) for role settings and the [release plan](docs/sprint-plan.md) for staging and launch acceptance.
 
 ---
 

@@ -9,6 +9,7 @@
 //! to avoid a dependency for three numbers. Labels are fixed sets, never
 //! paths, users or addresses, so cardinality cannot grow.
 
+use std::fmt::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -22,6 +23,12 @@ use sqlx::PgPool;
 
 use crate::Role;
 use crate::database::schema_ready;
+
+static DISCOVERY_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn record_oidc_discovery_failure() {
+    DISCOVERY_FAILURES.fetch_add(1, Ordering::Relaxed);
+}
 
 /// Request counters by status class, shared by a role's public router (which
 /// counts) and its internal router (which renders).
@@ -118,10 +125,41 @@ async fn readyz(State(state): State<InternalState>) -> Response {
 }
 
 async fn metrics(State(state): State<InternalState>) -> Response {
+    let mut body = state.metrics.render(state.role);
+    if matches!(state.role, Role::Worker) {
+        crate::monitoring::append_metrics(&state.database, &mut body).await;
+        let _ = writeln!(
+            body,
+            "# TYPE stackwatch_mail_send_failures_total counter\nstackwatch_mail_send_failures_total {}",
+            crate::mail::send_failures()
+        );
+        let orphan_outcome = tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            sqlx::query_scalar::<_, bool>(
+                "SELECT outcome = 'aborted' FROM ops.job_run WHERE job = 'orphan-check'
+                   ORDER BY finished_at DESC LIMIT 1",
+            )
+            .fetch_optional(&state.database),
+        )
+        .await;
+        if let Ok(Ok(Some(aborted))) = orphan_outcome {
+            let _ = writeln!(
+                body,
+                "# TYPE stackwatch_orphan_last_run_aborted gauge\nstackwatch_orphan_last_run_aborted {}",
+                u8::from(aborted)
+            );
+        }
+    } else {
+        let _ = writeln!(
+            body,
+            "# TYPE stackwatch_oidc_discovery_failures_total counter\nstackwatch_oidc_discovery_failures_total {}",
+            DISCOVERY_FAILURES.load(Ordering::Relaxed)
+        );
+    }
     plain(
         StatusCode::OK,
         "text/plain; version=0.0.4; charset=utf-8",
-        state.metrics.render(state.role),
+        body,
     )
 }
 

@@ -4,10 +4,14 @@
 //! require admin access, with the canonical 404 for callers who lack access.
 
 use axum::routing::get;
+use sqlx::PgPool;
+use std::sync::Arc;
 
 use super::PublicState;
 use crate::assets;
+use crate::web::admin_console::{self, AgentOptions};
 use crate::web::authz::Access;
+use crate::web::oidc::Oidc;
 use crate::web::stack::{HardenedRouter, Routes, harden};
 
 /// Builds the Agents role's completed middleware stack.
@@ -22,6 +26,16 @@ use crate::web::stack::{HardenedRouter, Routes, harden};
 /// ```
 pub fn app(state: PublicState) -> HardenedRouter {
     wrap(Routes::new(), &state)
+}
+
+pub(crate) fn configured(
+    state: PublicState,
+    database: PgPool,
+    oidc: Arc<Oidc>,
+    options: AgentOptions,
+) -> Result<HardenedRouter, reqwest::Error> {
+    let routes = admin_console::routes(database, state.public_base_url.clone(), oidc, options)?;
+    Ok(wrap(routes, &state))
 }
 
 fn wrap(routes: Routes, state: &PublicState) -> HardenedRouter {

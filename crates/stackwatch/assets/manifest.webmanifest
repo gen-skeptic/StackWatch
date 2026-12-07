@@ -1,0 +1,14 @@
+{
+  "name": "StackWatch",
+  "short_name": "StackWatch",
+  "id": "/",
+  "start_url": "/stack",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1e1e2e",
+  "theme_color": "#1e1e2e",
+  "icons": [
+    {"src": "/install-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/install-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}

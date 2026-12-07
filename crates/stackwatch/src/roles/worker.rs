@@ -1,12 +1,37 @@
-//! The `worker` role: scheduler, ingest, matching and alert delivery arrive
-//! later. Its router is for the internal port only and never serves product
-//! pages. It serves only `/healthz`, `/readyz` and `/metrics`.
+//! The worker refreshes public source data and evaluates private inventory.
+//! Its router serves only `/healthz`, `/readyz` and `/metrics`.
 
 use axum::Router;
+use sqlx::PgPool;
+use std::time::Duration;
 
 use super::WorkerState;
 use crate::Role;
 use crate::web::internal::{self, InternalState};
+
+pub(crate) async fn run(database: PgPool) {
+    tokio::join!(
+        crate::monitoring::run(database.clone()),
+        purge_audit(database)
+    );
+}
+
+async fn purge_audit(database: PgPool) {
+    let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        let swept = tokio::time::timeout(
+            Duration::from_secs(15),
+            sqlx::query("SELECT ops.purge_anonymized_audit()").execute(&database),
+        )
+        .await;
+        match swept {
+            Ok(Ok(_)) => tracing::debug!("anonymized audit sweep complete"),
+            _ => tracing::warn!("anonymized audit sweep failed"),
+        }
+    }
+}
 
 pub fn app(state: WorkerState) -> Router {
     internal::app(InternalState {

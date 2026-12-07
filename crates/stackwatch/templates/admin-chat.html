@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block head %}<script defer src="/static/{{ chat_script() }}"></script>{% endblock %}
+{% block main %}
+<section class="stack-list">
+  <p><a href="/agents">Back to agents</a></p>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ definition.name }}</h1>
+  <p>{{ definition.description }}</p>
+  <form class="form" method="post" id="agent-message">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label for="agent-source">Public repository file (optional)</label>
+      <input id="agent-source" name="source_path" maxlength="400"></div>
+    <div class="field"><label for="agent-prompt">Message</label>
+      <textarea id="agent-prompt" name="message" maxlength="8192" required></textarea></div>
+    <button class="button button-primary" type="submit">Send</button>
+  </form>
+  <p role="status" id="agent-status"></p>
+  <pre id="agent-response" class="panel-cut"></pre>
+  <ul id="agent-saved"></ul>
+  {% if !proposals.is_empty() %}
+  <h2>Recent proposals</h2>
+  <ul>{% for entry in proposals %}<li><a href="/agents/proposals/{{ entry.id }}">{{ entry.path }}</a></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}

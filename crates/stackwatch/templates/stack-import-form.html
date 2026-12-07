@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="import-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <span aria-current="page">Import</span></nav>
+  <h1 id="import-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Import software</h1>
+  <p class="lead">Upload a file or paste its contents. StackWatch extracts software names and versions for your review.</p>
+  {% if let Some(message) = error %}
+  <p class="notice notice-error" role="alert"><strong class="word">Error</strong> {{ message }}</p>
+  {% endif %}
+  <form class="form" method="post" action="/stack/{{ stack.id }}/import/preview" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="import-format">File format</label>
+      <p class="hint" id="format-hint">For Helm or Kustomize, use the rendered Kubernetes manifests.</p>
+      <select id="import-format" name="format" aria-describedby="format-hint" required>
+        <option value="">Choose a format</option>
+        <option value="package">package.json</option>
+        <option value="lockfile">package-lock.json (v1–3)</option>
+        <option value="compose">Docker Compose YAML</option>
+        <option value="kubernetes">Kubernetes YAML or JSON manifests</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="import-label">Import label</label>
+      <p class="hint" id="label-hint">Reuse this label and file format to reconcile a later upload with the same source.</p>
+      <input id="import-label" name="label" maxlength="60" type="text" required aria-describedby="label-hint">
+    </div>
+    <div class="field">
+      <label for="import-file">Upload a file</label>
+      <p class="hint" id="file-hint">Up to 10 MiB for lockfiles or Kubernetes manifests and 256 KiB for other files.</p>
+      <input id="import-file" name="file" type="file" accept=".json,.yaml,.yml" aria-describedby="file-hint">
+    </div>
+    <div class="field">
+      <label for="import-paste">Or paste the file contents</label>
+      <p class="hint" id="paste-hint">Up to 256 KiB. The original file and environment values are discarded.</p>
+      <textarea id="import-paste" name="paste" rows="8" aria-describedby="paste-hint"></textarea>
+    </div>
+    <div class="actions">
+      <button class="button button-primary" type="submit">Preview import</button>
+      <a class="button button-link" href="/stack/{{ stack.id }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

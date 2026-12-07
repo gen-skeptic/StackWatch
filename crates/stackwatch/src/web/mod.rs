@@ -8,14 +8,20 @@
 //! routes with their [`authz::Access`] requirement. The listener logs
 //! completions around this stack. CSRF, body limits and rate limiting follow.
 
+pub(crate) mod account;
+pub(crate) mod admin_console;
 pub mod authz;
 pub mod client_ip;
 pub mod errors;
+pub(crate) mod findings;
 pub mod headers;
 pub mod internal;
 pub(crate) mod login;
 pub mod oidc;
+pub(crate) mod protected;
+pub(crate) mod pwa;
 pub mod session;
+pub(crate) mod sites;
 pub mod stack;
 pub(crate) mod workspace;
 

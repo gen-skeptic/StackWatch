@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list">
+  <h1>Alert preferences</h1>
+  {% if !verified %}
+  <p>Verify an alert address before receiving mail. <a href="/account">Manage your alert address</a></p>
+  {% endif %}
+  <form method="post" action="/alerts" class="form-stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <fieldset>
+      <legend>Finding types</legend>
+      <p><label><input type="checkbox" name="malware" value="on"{% if malware %} checked{% endif %}> Malicious packages</label></p>
+      <p><label><input type="checkbox" name="kev" value="on"{% if kev %} checked{% endif %}> Known exploited vulnerabilities</label></p>
+      <p><label><input type="checkbox" name="vuln" value="on"{% if vuln %} checked{% endif %}> Vulnerabilities</label></p>
+      <p><label><input type="checkbox" name="eol" value="on"{% if eol %} checked{% endif %}> End of life</label></p>
+    </fieldset>
+    <p><label for="lead-time">End-of-life warning days</label>
+      <input id="lead-time" name="lead" type="number" min="0" max="365" value="{{ lead }}" required></p>
+    <p><label for="delivery">Delivery schedule</label>
+      <select id="delivery" name="delivery">
+        <option value="immediate"{% if !digest %} selected{% endif %}>As findings arrive</option>
+        <option value="digest"{% if digest %} selected{% endif %}>Daily digest</option>
+      </select></p>
+    <button type="submit" class="button button-primary">Save preferences</button>
+  </form>
+</section>
+{% endblock %}

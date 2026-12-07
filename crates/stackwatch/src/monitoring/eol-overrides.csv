@@ -1,0 +1,4 @@
+# Official Docker Hub tags and cycles from https://hub.docker.com/_/ubuntu
+# product,repository,tag,cycle
+ubuntu,docker.io/library/ubuntu,jammy,22.04
+ubuntu,docker.io/library/ubuntu,noble,24.04

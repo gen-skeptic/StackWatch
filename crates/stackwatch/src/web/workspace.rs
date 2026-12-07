@@ -26,11 +26,14 @@ use super::session::form_token;
 use super::stack::Routes;
 use crate::clock::SharedClock;
 use crate::config::BaseUrl;
+use crate::database::tenant::inventory::{InventoryStack, InventoryTeam, ParsedItem};
 use crate::database::tenant::{
-    STACK_ITEM_NAME_MAX, STACK_ITEM_VERSION_MAX, Stack, StackItem, TeamId, WebTransaction,
-    WorkspaceWrite,
+    STACK_ITEM_NAME_MAX, STACK_ITEM_VERSION_MAX, Stack, StackItem, WebTransaction, WorkspaceWrite,
 };
 use crate::ui::{self, Layout};
+
+mod imports;
+mod parsed_inventory;
 
 pub(crate) const STACKS_PATH: &str = "/stack";
 const STACK_NAME_MAX: usize = 80;
@@ -92,7 +95,7 @@ struct WorkspaceWriteAttempt {
 }
 
 pub(crate) fn routes(state: WorkspaceState) -> Routes {
-    Routes::new()
+    let routes = Routes::new()
         .route(Access::SignedIn, STACKS_PATH, get(stacks))
         .route(
             Access::SignedIn,
@@ -112,56 +115,85 @@ pub(crate) fn routes(state: WorkspaceState) -> Routes {
             Access::SignedIn,
             "/stack/{id}/items",
             post(save_item).layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
-        )
-        .with_state(state)
+        );
+    imports::routes(routes).with_state(state)
 }
 
-async fn personal_transaction(
+async fn transaction(
     state: &WorkspaceState,
     principal: Principal,
-) -> Result<(WebTransaction, TeamId), AppError> {
+) -> Result<WebTransaction, AppError> {
     let user = principal.user_id().ok_or(AppError::NotFound)?;
-    let mut tx = db(WebTransaction::begin(&state.database, user).await)?;
-    let team = db(tx.personal_team(user).await)?.ok_or(AppError::NotFound)?;
-    Ok((tx, team))
+    db(WebTransaction::begin(&state.database, user).await)
 }
 
-async fn personal_stack(
+async fn visible_stack(
     state: &WorkspaceState,
     principal: Principal,
     id: &str,
-) -> Result<(WebTransaction, TeamId, Stack), AppError> {
+) -> Result<(WebTransaction, InventoryStack), AppError> {
     let id = Uuid::parse_str(id).map_err(|_| AppError::NotFound)?;
-    let (mut tx, team) = personal_transaction(state, principal).await?;
-    let stack = db(tx.stack(team, id).await)?.ok_or(AppError::NotFound)?;
-    Ok((tx, team, stack))
+    let mut tx = transaction(state, principal).await?;
+    let stack = db(tx.inventory_stack(id).await)?.ok_or(AppError::NotFound)?;
+    Ok((tx, stack))
+}
+
+async fn editable_stack(
+    state: &WorkspaceState,
+    principal: Principal,
+    id: &str,
+) -> Result<(WebTransaction, InventoryStack), AppError> {
+    let (tx, stack) = visible_stack(state, principal, id).await?;
+    if !stack.editable {
+        return Err(AppError::Forbidden);
+    }
+    Ok((tx, stack))
 }
 
 async fn stacks(
     State(state): State<WorkspaceState>,
     principal: Principal,
 ) -> Result<Response, AppError> {
-    let (mut tx, team) = personal_transaction(&state, principal).await?;
-    let stacks = db(tx.personal_stacks(team).await)?;
+    let mut tx = transaction(&state, principal).await?;
+    let stacks = db(tx.visible_stacks().await)?;
+    let verified = db(tx.alert_address_verified().await)?;
     db(tx.commit().await)?;
     Ok(render(&StacksPage {
         layout: layout("Stacks"),
         stacks,
+        verified,
     }))
 }
 
-async fn new_stack(session: Session) -> Result<Response, AppError> {
+async fn new_stack(
+    State(state): State<WorkspaceState>,
+    principal: Principal,
+    session: Session,
+) -> Result<Response, AppError> {
+    let mut tx = transaction(&state, principal).await?;
+    let teams = stack_choices(&mut tx).await?;
+    db(tx.commit().await)?;
     Ok(render(&NewStackPage {
         layout: layout("Create a stack"),
         name: String::new(),
         error: None,
         csrf: csrf_token(&session).await?,
+        teams,
     }))
 }
 
 #[derive(Deserialize)]
 struct StackFields {
     name: String,
+    team: Option<String>,
+    continue_to: Option<String>,
+}
+
+async fn stack_choices(tx: &mut WebTransaction) -> Result<Vec<InventoryTeam>, AppError> {
+    let verified = db(tx.alert_address_verified().await)?;
+    let mut teams = db(tx.edit_teams().await)?;
+    teams.retain(|team| team.personal || verified);
+    Ok(teams)
 }
 
 async fn create_stack(
@@ -169,6 +201,8 @@ async fn create_stack(
     principal: Principal,
     WorkspaceForm { fields, csrf }: WorkspaceForm<StackFields>,
 ) -> Result<Response, AppError> {
+    let mut tx = transaction(&state, principal).await?;
+    let teams = stack_choices(&mut tx).await?;
     let name = fields.name.trim();
     let (status, error) = if !valid_text(name, STACK_NAME_MAX) {
         (
@@ -176,15 +210,29 @@ async fn create_stack(
             "Enter a stack name of 1 to 80 characters.",
         )
     } else {
-        let (mut tx, team) = personal_transaction(&state, principal).await?;
-        match db(tx.create_personal_stack(team, name).await)? {
+        let team = match fields.team {
+            Some(id) => {
+                let id = Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
+                teams.iter().find(|team| team.id == id)
+            }
+            None => teams.iter().find(|team| team.personal),
+        }
+        .ok_or(AppError::NotFound)?;
+        match db(tx
+            .create_workspace_stack(crate::database::tenant::TeamId(team.id), name)
+            .await)?
+        {
             WorkspaceWrite::Saved(stack) => {
                 db(tx.commit().await)?;
-                return Ok(Redirect::to(&stack_path(&stack)).into_response());
+                let mut destination = stack_path(&stack);
+                if fields.continue_to.as_deref() == Some("import") {
+                    destination.push_str("/import");
+                }
+                return Ok(Redirect::to(&destination).into_response());
             }
             WorkspaceWrite::LimitReached => (
                 StatusCode::CONFLICT,
-                "Your personal workspace already has a stack.",
+                "This team has reached its stack limit.",
             ),
             WorkspaceWrite::AlreadyExists => (
                 StatusCode::CONFLICT,
@@ -199,6 +247,7 @@ async fn create_stack(
             name: name.to_owned(),
             error: Some(error),
             csrf,
+            teams,
         },
     ))
 }
@@ -208,13 +257,14 @@ async fn stack_detail(
     principal: Principal,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
-    let (mut tx, team, stack) = personal_stack(&state, principal, &id).await?;
-    let items = db(tx.stack_items(stack.id).await)?;
-    let full = db(tx.personal_inventory_full(team).await)?;
+    let (mut tx, stack) = visible_stack(&state, principal, &id).await?;
+    let items = db(tx.stack_items(stack.stack.id).await)?;
+    let full = db(tx.active_capacity_reached(stack.team()).await)?;
     db(tx.commit().await)?;
     Ok(render(&StackPage {
         layout: layout("Stack"),
-        stack,
+        stack: stack.stack,
+        editable: stack.editable,
         items,
         full,
     }))
@@ -226,7 +276,8 @@ async fn new_item(
     Path(id): Path<String>,
     session: Session,
 ) -> Result<Response, AppError> {
-    let (tx, _, stack) = personal_stack(&state, principal, &id).await?;
+    let (tx, stack) = editable_stack(&state, principal, &id).await?;
+    let stack = stack.stack;
     db(tx.commit().await)?;
     Ok(render(&item_form(
         stack,
@@ -257,7 +308,8 @@ async fn preview_item(
     session: Session,
     WorkspaceForm { fields, csrf }: WorkspaceForm<ItemFields>,
 ) -> Result<Response, AppError> {
-    let (tx, _, stack) = personal_stack(&state, principal, &id).await?;
+    let (tx, stack) = editable_stack(&state, principal, &id).await?;
+    let stack = stack.stack;
     db(tx.commit().await)?;
     let fields = ItemFields {
         name: fields.name.trim().to_owned(),
@@ -316,13 +368,13 @@ async fn save_item(
         csrf,
     }: WorkspaceForm<Confirmation>,
 ) -> Result<Response, AppError> {
-    let (mut tx, _, stack) = personal_stack(&state, principal, &id).await?;
+    let (mut tx, inventory_stack) = editable_stack(&state, principal, &id).await?;
     let preview = session
         .get::<ItemPreview>(PREVIEW_KEY)
         .await
         .map_err(|_| AppError::Internal)?;
     let matches_preview = preview.is_some_and(|preview| {
-        preview.stack_id == stack.id.to_string()
+        preview.stack_id == inventory_stack.stack.id.to_string()
             && bool::from(
                 preview
                     .token
@@ -336,7 +388,7 @@ async fn save_item(
         return Ok(form_error(
             StatusCode::CONFLICT,
             &item_form(
-                stack,
+                inventory_stack.stack,
                 ItemFields::default(),
                 Some("This preview is no longer active. Preview the item again."),
                 csrf,
@@ -347,10 +399,20 @@ async fn save_item(
         name: confirmation.name,
         version: confirmation.version,
     };
-    let item_key = fields.name.to_lowercase();
-    let outcome = db(tx
-        .add_stack_item(stack.id, &fields.name, &item_key, &fields.version)
-        .await)?;
+    let item = ParsedItem {
+        kind: "product".into(),
+        ecosystem: String::new(),
+        package_key: None,
+        product_id: None,
+        item_key: fields.name.to_lowercase(),
+        raw_name: fields.name.clone(),
+        version_spec: fields.version.clone(),
+        version_resolved: None,
+        resolution: "unknown".into(),
+        scope: String::new(),
+    };
+    let outcome = db(tx.add_typed_stack_item(&inventory_stack, &item).await)?;
+    let stack = inventory_stack.stack;
     db(tx.commit().await)?;
     session
         .remove::<ItemPreview>(PREVIEW_KEY)
@@ -391,35 +453,10 @@ impl<T: DeserializeOwned> FromRequest<WorkspaceState> for WorkspaceForm<T> {
     type Rejection = Response;
 
     async fn from_request(request: Request, state: &WorkspaceState) -> Result<Self, Response> {
-        let headers = request.headers();
-        if !same_origin(headers, &state.base)
-            || headers
-                .get("sec-fetch-site")
-                .is_some_and(|site| site != "same-origin")
-        {
-            return Err(AppError::Forbidden.into_response());
-        }
-        let (mut parts, body) = request.into_parts();
-        let Ok(principal) = Principal::from_request_parts(&mut parts, state).await;
-        let user = principal
-            .user_id()
-            .ok_or_else(|| AppError::NotFound.into_response())?;
-        let address = parts.extensions.get::<ClientAddr>().copied();
-        if !state.allow_write(user, address) {
-            return Err(
-                (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response(),
-            );
-        }
-        let session = Session::from_request_parts(&mut parts, state)
-            .await
-            .map_err(IntoResponse::into_response)?;
-        let expected = csrf_token(&session)
-            .await
-            .map_err(IntoResponse::into_response)?;
-        // Form performs the only bounded read; the deadline includes the whole transfer.
+        let (request, expected) = authorize_write(request, state).await?;
         let Form(form) = timeout(
             FORM_TRANSFER_DEADLINE,
-            Form::<Self>::from_request(Request::from_parts(parts, body), state),
+            Form::<Self>::from_request(request, state),
         )
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT.into_response())?
@@ -429,6 +466,36 @@ impl<T: DeserializeOwned> FromRequest<WorkspaceState> for WorkspaceForm<T> {
         }
         Ok(form)
     }
+}
+
+async fn authorize_write(
+    request: Request,
+    state: &WorkspaceState,
+) -> Result<(Request, String), Response> {
+    let headers = request.headers();
+    if !same_origin(headers, &state.base)
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|site| site != "same-origin")
+    {
+        return Err(AppError::Forbidden.into_response());
+    }
+    let (mut parts, body) = request.into_parts();
+    let Ok(principal) = Principal::from_request_parts(&mut parts, state).await;
+    let user = principal
+        .user_id()
+        .ok_or_else(|| AppError::NotFound.into_response())?;
+    let address = parts.extensions.get::<ClientAddr>().copied();
+    if !state.allow_write(user, address) {
+        return Err((StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response());
+    }
+    let session = Session::from_request_parts(&mut parts, state)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let expected = csrf_token(&session)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    Ok((Request::from_parts(parts, body), expected))
 }
 
 async fn csrf_token(session: &Session) -> Result<String, AppError> {
@@ -485,6 +552,7 @@ fn item_form(
 struct StacksPage {
     layout: Layout,
     stacks: Vec<Stack>,
+    verified: bool,
 }
 
 #[derive(Template)]
@@ -494,6 +562,7 @@ struct NewStackPage {
     name: String,
     error: Option<&'static str>,
     csrf: String,
+    teams: Vec<InventoryTeam>,
 }
 
 #[derive(Template)]
@@ -503,6 +572,7 @@ struct StackPage {
     stack: Stack,
     items: Vec<StackItem>,
     full: bool,
+    editable: bool,
 }
 
 #[derive(Template)]

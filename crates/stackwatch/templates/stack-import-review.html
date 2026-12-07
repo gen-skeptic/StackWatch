@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="preview-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <a href="/stack/{{ stack.id }}/import">Import</a> / <span aria-current="page">Preview</span></nav>
+  <h1 id="preview-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Preview import</h1>
+  <p class="lead">{{ title }} · {{ plan.added.len() }} added, {{ plan.updated_count() }} updated, {{ plan.removed_count() }} removed, {{ plan.unchanged }} unchanged.</p>
+  {% if warnings > 0 %}
+    <p class="notice notice-info">{{ warnings }} entries or resources were skipped. Check the preview before saving.</p>
+  {% endif %}
+  {% if ranges > 0 %}
+    <p class="notice notice-info">{{ ranges }} entries use version ranges. Import a lockfile to check their installed versions.</p>
+  {% endif %}
+  <p>Hand-added entries and entries retained by another import stay in the stack.</p>
+  {% if !plan.rows.is_empty() %}
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="change-caption">
+    <table class="table">
+      <caption id="change-caption">Software changes</caption>
+      <thead><tr><th scope="col">Software</th><th scope="col">Action</th><th scope="col">Previous version</th><th scope="col">New version</th><th scope="col">Scope</th></tr></thead>
+      <tbody>
+        {% for row in plan.rows %}
+        <tr><th scope="row">{{ row.name }}</th><td>{{ row.action }}</td><td class="mono">{{ row.previous }}</td><td class="mono">{{ row.version }}{% if row.resolution == "range" %} (range){% endif %}</td><td>{{ row.scope }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <form class="form" method="post" action="/stack/{{ stack.id }}/import/apply">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirmation" value="{{ confirmation }}">
+    <input type="hidden" name="payload" value="{{ payload }}">
+    <div class="actions">
+      <button class="button button-primary" type="submit">Apply import</button>
+      <a class="button button-link" href="/stack/{{ stack.id }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

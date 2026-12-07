@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list">
+  <p><a href="/sites">Back to sites</a></p>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ site.hostname }}</h1>
+  <p class="lead">{{ site.status() }}</p>
+  {% if let Some(scan) = scan %}
+  <dl class="kv">
+    <dt>Latest grade</dt><dd>{{ scan.grade }} ({{ scan.score }})</dd>
+    <dt>Last successful check</dt><dd>{{ scan.scanned_at }} UTC{% if scan.stale %} · Out of date{% endif %}</dd>
+    <dt>Tests</dt><dd>{{ scan.tests_passed }} passed, {{ scan.tests_failed }} failed</dd>
+    <dt>Scoring version</dt><dd>{{ scan.algorithm_version }}{% if scan.changed_algorithm %} · Changed since the previous check{% endif %}</dd>
+  </dl>
+  <p><a href="{{ scan.details_url }}" rel="noreferrer">View the HTTP Observatory report</a></p>
+  {% endif %}
+  {% if can_check %}
+  <h2>Verify domain control</h2>
+  <p>Add this TXT record. Keep it in place so StackWatch can recheck ownership before future scans.</p>
+  <p>MDN HTTP Observatory publishes results for each hostname it scans.</p>
+  <dl class="kv"><dt>Record name</dt><dd class="mono">_stackwatch-verify.{{ site.hostname }}</dd>
+  <dt>Record value</dt><dd class="mono">stackwatch={{ site.verify_token }}</dd></dl>
+  <form action="/sites/{{ site.id }}" method="post" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="button button-primary" name="action" value="check">Verify and check headers</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

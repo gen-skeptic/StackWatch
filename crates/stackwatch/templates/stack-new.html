@@ -5,12 +5,16 @@
     <a href="/stack">Stacks</a> / <span aria-current="page">New stack</span>
   </nav>
   <h1 class="page-title" id="new-stack-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Create a stack</h1>
-  <p class="lead">Only you can see your personal stack.</p>
+  <p class="lead">Choose where to save your stack.</p>
   {% if let Some(message) = error %}
   <p class="notice notice-error" id="stack-error" role="alert"><strong class="word">Error</strong> {{ message }}</p>
   {% endif %}
   <form class="form" action="/stack/new" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="stack-team">Team</label>
+      <select id="stack-team" name="team">{% for team in teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select>
+    </div>
     <div class="field">
       <label for="stack-name">Stack name</label>
       <p class="hint" id="stack-name-hint">Use the name of a site or system. Enter up to 80 characters.</p>
@@ -19,6 +23,7 @@
     </div>
     <div class="actions">
       <button class="button button-primary" type="submit">Create stack</button>
+      <button class="button button-link" type="submit" name="continue_to" value="import">Create and import</button>
       <a class="button button-link" href="/stack">Cancel</a>
     </div>
   </form>

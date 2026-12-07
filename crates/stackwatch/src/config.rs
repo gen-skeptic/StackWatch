@@ -40,6 +40,18 @@ pub const OIDC_CLIENT_SECRET: &str = "STACKWATCH_OIDC_CLIENT_SECRET";
 pub const LISTEN_ADDR: &str = "STACKWATCH_LISTEN_ADDR";
 pub const INTERNAL_LISTEN_ADDR: &str = "STACKWATCH_INTERNAL_LISTEN_ADDR";
 pub const TRUSTED_PROXIES: &str = "STACKWATCH_TRUSTED_PROXIES";
+const AUDIT_PEPPER: &str = "STACKWATCH_AUDIT_PEPPER";
+const UNENROLL_PATH: &str = "STACKWATCH_UNENROLL_PATH";
+const SITE_GRADING_ENABLED: &str = "STACKWATCH_SITE_GRADING_ENABLED";
+const SMTP_RELAY: &str = "STACKWATCH_SMTP_RELAY";
+const SMTP_USERNAME: &str = "STACKWATCH_SMTP_USERNAME";
+const SMTP_PASSWORD: &str = "STACKWATCH_SMTP_PASSWORD";
+const SMTP_SENDER: &str = "STACKWATCH_SMTP_SENDER";
+const WEB_ORIGIN: &str = "STACKWATCH_WEB_ORIGIN";
+const AGENT_DEFINITIONS: &str = "STACKWATCH_AGENT_DEFINITIONS";
+const ANTHROPIC_API_KEY: &str = "STACKWATCH_ANTHROPIC_API_KEY";
+const AGENT_MODELS: &str = "STACKWATCH_AGENT_MODELS";
+const AGENT_DAILY_TOKENS: &str = "STACKWATCH_AGENT_DAILY_TOKENS";
 
 /// Validated PostgreSQL connection settings. Formatting always redacts them.
 #[derive(Clone)]
@@ -237,6 +249,8 @@ pub struct PublicConfig {
     pub public_base_url: BaseUrl,
     pub oidc_issuer: Issuer,
     pub oidc_client: Option<OidcClientConfig>,
+    pub(crate) deletion: Option<crate::web::account::DeletionConfig>,
+    pub(crate) agents: Option<crate::web::admin_console::AgentOptions>,
 }
 
 #[derive(Debug, Clone)]
@@ -248,6 +262,8 @@ pub struct OidcClientConfig {
 #[derive(Debug, Clone)]
 pub struct WorkerConfig {
     pub common: Common,
+    pub(crate) mailer: Option<crate::mail::Mailer>,
+    pub(crate) site_grading: bool,
 }
 
 /// The validated configuration for one role.
@@ -336,7 +352,16 @@ impl Config {
             None
         };
 
-        let oidc_client = if role == Role::Serve {
+        let wants_agents = role == Role::Agents
+            && [
+                AGENT_DEFINITIONS,
+                ANTHROPIC_API_KEY,
+                AGENT_MODELS,
+                AGENT_DAILY_TOKENS,
+            ]
+            .iter()
+            .any(|name| get(name).is_some());
+        let oidc_client = if role == Role::Serve || wants_agents {
             let id = get(OIDC_CLIENT_ID);
             let secret = get(OIDC_CLIENT_SECRET);
             match (id, secret) {
@@ -376,6 +401,110 @@ impl Config {
             None
         };
 
+        let deletion = if role == Role::Serve {
+            match (get(AUDIT_PEPPER), get(UNENROLL_PATH)) {
+                (None, None) => None,
+                (Some(pepper), Some(path)) => {
+                    let config = crate::web::account::DeletionConfig::new(pepper, path);
+                    if config.is_none() {
+                        problems.push(problem(
+                            UNENROLL_PATH,
+                            "invalid unenrollment or deletion configuration",
+                        ));
+                    }
+                    config
+                }
+                _ => {
+                    problems.push(problem(
+                        UNENROLL_PATH,
+                        "both the audit pepper and unenrollment path are required",
+                    ));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        let agents = if role == Role::Agents {
+            match [
+                get(AGENT_DEFINITIONS),
+                get(ANTHROPIC_API_KEY),
+                get(AGENT_MODELS),
+                get(AGENT_DAILY_TOKENS),
+            ] {
+                [Some(path), Some(key), Some(models), Some(budget)] if oidc_client.is_some() => {
+                    match crate::web::admin_console::AgentOptions::load(
+                        &path, key, &models, &budget,
+                    ) {
+                        Ok(options) => Some(options),
+                        Err(reason) => {
+                            problems.push(problem(AGENT_DEFINITIONS, reason));
+                            None
+                        }
+                    }
+                }
+                [None, None, None, None] if oidc_client.is_none() => None,
+                _ => {
+                    problems.push(problem(
+                        AGENT_DEFINITIONS,
+                        "all four Agents settings and the separate OIDC client are required",
+                    ));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        let (mailer, site_grading) = if role == Role::Worker {
+            let settings = [
+                get(SMTP_RELAY),
+                get(SMTP_USERNAME),
+                get(SMTP_PASSWORD),
+                get(SMTP_SENDER),
+                get(WEB_ORIGIN),
+            ];
+            let mailer = match settings {
+                [
+                    Some(relay),
+                    Some(username),
+                    Some(password),
+                    Some(sender),
+                    Some(origin),
+                ] => {
+                    match BaseUrl::parse(&origin).and_then(|origin| {
+                        crate::mail::Mailer::configured(&relay, username, password, &sender, origin)
+                    }) {
+                        Ok(mailer) => Some(mailer),
+                        Err(reason) => {
+                            problems.push(problem(SMTP_RELAY, reason));
+                            None
+                        }
+                    }
+                }
+                [None, None, None, None, None] => None,
+                _ => {
+                    problems.push(problem(
+                        SMTP_RELAY,
+                        "all five mail settings must be set together",
+                    ));
+                    None
+                }
+            };
+            let enabled = match get(SITE_GRADING_ENABLED).as_deref() {
+                Some("true") => true,
+                None | Some("false") => false,
+                _ => {
+                    problems.push(problem(SITE_GRADING_ENABLED, "must be true or false"));
+                    false
+                }
+            };
+            (mailer, enabled)
+        } else {
+            (None, false)
+        };
+
         let (Some(listen), Some(database_url)) = (listen, database_url) else {
             return Err(ConfigError(problems));
         };
@@ -384,7 +513,11 @@ impl Config {
             database_url,
         };
         match (role, urls) {
-            (Role::Worker, _) if problems.is_empty() => Ok(Config::Worker(WorkerConfig { common })),
+            (Role::Worker, _) if problems.is_empty() => Ok(Config::Worker(WorkerConfig {
+                common,
+                mailer,
+                site_grading,
+            })),
             (Role::Serve, Some((Some(public_base_url), Some(oidc_issuer))))
                 if problems.is_empty() =>
             {
@@ -398,6 +531,8 @@ impl Config {
                     public_base_url,
                     oidc_issuer,
                     oidc_client,
+                    deletion,
+                    agents: None,
                 }))
             }
             (Role::Agents, Some((Some(public_base_url), Some(oidc_issuer))))
@@ -412,7 +547,9 @@ impl Config {
                     trusted_proxies,
                     public_base_url,
                     oidc_issuer,
-                    oidc_client: None,
+                    oidc_client,
+                    deletion: None,
+                    agents,
                 }))
             }
             _ => Err(ConfigError(problems)),

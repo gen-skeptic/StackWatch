@@ -203,6 +203,7 @@ pub async fn run(
 ) -> io::Result<()> {
     let metrics = Arc::new(Metrics::default());
     let mut session_cleanup = None;
+    let mut background = tokio::task::JoinSet::new();
     let (role, public, internal_listen, internal_router) = match config {
         Config::Serve(c) => {
             let state = PublicState {
@@ -231,7 +232,7 @@ pub async fn run(
                     base: state.public_base_url.clone(),
                     limiter: LoginLimiter::default(),
                 };
-                serve::app_with_login(state, login, database.clone())
+                serve::app_with_login(state, login, database.clone(), c.deletion)
             } else {
                 serve::app(state)
             };
@@ -254,27 +255,52 @@ pub async fn run(
                 trusted_proxies: c.trusted_proxies,
                 metrics: metrics.clone(),
             };
+            let database = serving_pool(c.common.database_url);
+            let router = if let (Some(client), Some(options)) = (c.oidc_client, c.agents) {
+                let oidc = Oidc::new(
+                    &state.oidc_issuer,
+                    &state.public_base_url,
+                    client.id,
+                    client.secret,
+                    state.clock.clone(),
+                )
+                .map_err(|_| io::Error::other("Agents OIDC client setup failed"))?;
+                agents::configured(state, database.clone(), Arc::new(oidc), options)
+                    .map_err(|_| io::Error::other("Agents HTTP client setup failed"))?
+            } else {
+                agents::app(state)
+            };
             (
                 Role::Agents,
-                Some((c.common.listen, agents::app(state).into_router())),
+                Some((c.common.listen, router.into_router())),
                 c.internal_listen,
                 internal::app(InternalState {
                     role: Role::Agents,
                     metrics,
-                    database: serving_pool(c.common.database_url),
+                    database,
                 }),
             )
         }
-        Config::Worker(c) => (
-            Role::Worker,
-            None,
-            c.common.listen,
-            worker::app(WorkerState {
-                clock,
-                metrics,
-                database: serving_pool(c.common.database_url),
-            }),
-        ),
+        Config::Worker(c) => {
+            let database = serving_pool(c.common.database_url);
+            background.spawn(worker::run(database.clone()));
+            if let Some(mailer) = c.mailer {
+                background.spawn(crate::mail::run(database.clone(), mailer));
+            }
+            if c.site_grading {
+                background.spawn(crate::site_grading::run(database.clone()));
+            }
+            (
+                Role::Worker,
+                None,
+                c.common.listen,
+                worker::app(WorkerState {
+                    clock,
+                    metrics,
+                    database,
+                }),
+            )
+        }
     };
 
     let internal_listener = TcpListener::bind(internal_listen).await?;
@@ -319,6 +345,7 @@ pub async fn run(
         }
     }
     let _ = stop_tx.send(true);
+    background.abort_all();
     servers.await
 }
 
@@ -391,6 +418,8 @@ mod tests {
             oidc_issuer: Issuer::parse("https://login.example.test/application/o/stackwatch/")
                 .unwrap(),
             oidc_client: None,
+            deletion: None,
+            agents: None,
         }
     }
 
@@ -398,7 +427,11 @@ mod tests {
     async fn every_role_starts_and_exits_cleanly_on_shutdown() {
         let configs = [
             Config::Serve(public()),
-            Config::Worker(WorkerConfig { common: common() }),
+            Config::Worker(WorkerConfig {
+                common: common(),
+                mailer: None,
+                site_grading: false,
+            }),
             Config::Agents(public()),
         ];
         for config in configs {
@@ -572,7 +605,11 @@ mod tests {
         agents.internal_listen = addr;
         let configs = [
             Config::Serve(serve),
-            Config::Worker(WorkerConfig { common: c }),
+            Config::Worker(WorkerConfig {
+                common: c,
+                mailer: None,
+                site_grading: false,
+            }),
             Config::Agents(agents),
         ];
 

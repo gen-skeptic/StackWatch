@@ -47,6 +47,7 @@ pub struct Layout {
     pub noindex: bool,
     /// `href` of the nav item to mark `aria-current="page"`.
     pub current: &'static str,
+    pub installable: bool,
 }
 
 impl Layout {
@@ -57,6 +58,7 @@ impl Layout {
             nav: Nav::Public,
             noindex: false,
             current,
+            installable: false,
         }
     }
 
@@ -64,12 +66,17 @@ impl Layout {
         Self {
             nav: Nav::Account,
             noindex: true,
+            installable: true,
             ..Self::public(title, current)
         }
     }
 
     pub fn stylesheet_file(&self) -> &'static str {
         crate::assets::STYLESHEET_FILE
+    }
+
+    pub fn install_script(&self) -> &'static str {
+        crate::assets::INSTALL_SCRIPT_FILE
     }
 
     pub fn is_admin(&self) -> bool {
@@ -87,7 +94,14 @@ impl Layout {
     pub fn nav_items(&self) -> Vec<NavItem> {
         let links: &[(&'static str, &'static str)] = match self.nav {
             Nav::Public => &[],
-            Nav::Account => &[("Stack", "/stack"), ("Account", "/account")],
+            Nav::Account => &[
+                ("Stack", "/stack"),
+                ("Findings", "/findings"),
+                ("Sites", "/sites"),
+                ("Teams", "/teams"),
+                ("Alerts", "/alerts"),
+                ("Account", "/account"),
+            ],
             Nav::Admin => &[("Agents", "/agents")],
         };
         links

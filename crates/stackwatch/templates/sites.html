@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list">
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Sites</h1>
+  <p>Check the response headers of domains you verify by DNS.</p>
+  <a class="button button-primary" href="/sites/new">Add a site</a>
+  {% if sites.is_empty() %}<div class="panel-cut empty"><p>No sites have been added.</p></div>
+  {% else %}<div class="table-wrap" role="region" aria-label="Sites" tabindex="0"><table class="table">
+    <thead><tr><th scope="col">Hostname</th><th scope="col">Stack</th><th scope="col">Status</th></tr></thead>
+    <tbody>{% for site in sites %}<tr><th scope="row"><a href="/sites/{{ site.id }}">{{ site.hostname }}</a></th><td>{{ site.stack_name }}</td><td>{{ site.status() }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+</section>
+{% endblock %}

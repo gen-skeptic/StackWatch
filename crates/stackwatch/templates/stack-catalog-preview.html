@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="catalog-preview-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <a href="/stack/{{ stack.id }}/catalog">Search software</a> / <span aria-current="page">Preview</span></nav>
+  <h1 id="catalog-preview-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Review before adding</h1>
+  <dl class="kv">
+    <dt>Software</dt><dd>{{ item.raw_name }}</dd>
+    <dt>Version</dt><dd class="mono">{{ item.version_spec }}</dd>
+  </dl>
+  {% if item.version_resolved.is_none() %}
+    <p class="notice notice-info">An installed version is needed to check affected releases.</p>
+  {% endif %}
+  <form class="form" method="post" action="/stack/{{ stack.id }}/catalog/apply">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirmation" value="{{ confirmation }}">
+    <input type="hidden" name="payload" value="{{ payload }}">
+    <div class="actions"><button class="button button-primary" type="submit">Save software</button><a class="button button-link" href="/stack/{{ stack.id }}">Cancel</a></div>
+  </form>
+</section>
+{% endblock %}
