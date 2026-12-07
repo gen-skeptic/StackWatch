@@ -39,6 +39,12 @@ The release job uses the archive from the exact CI run attempt. A failed-jobs-on
 
 For a local image check, run `docker build --platform linux/amd64 --provenance=false -t stackwatch:local .` and `docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges stackwatch:local --version`.
 
+## >_ Recovering after a GitHub Actions outage
+
+1. Check [GitHub Status](https://www.githubstatus.com/) and the affected run's jobs. After Actions recovers, a run can still show **Queued** with zero jobs. Record its run URL and commit, along with the cancellation or retry error.
+2. If GitHub accepts a retry, use **Re-run all jobs**. If it rejects retries and cancellation, merge a reviewed pull request through the usual branch checks to trigger a fresh push run on `main`. If the fresh run also stays queued with zero jobs, give [GitHub Support](https://support.github.com/) the affected run URLs and errors.
+3. Confirm `ci-gate` passed on the current `main` commit and **Release image** succeeded for that same commit. Verify the provenance and SBOM attestations for the digest from `image-ref` before opening the promotion pull request.
+
 ## >_ Changing a pin
 
 1. Check the release date is at least 7 days ago.
