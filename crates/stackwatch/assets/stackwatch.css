@@ -150,7 +150,7 @@ main > * + * { margin-top: var(--space-row); }
 .breadcrumb { font-family: var(--font-mono); font-size: 0.8125rem; margin: 0 0 0.25rem; color: var(--muted); }
 .breadcrumb a { color: var(--muted); }
 .hint { margin: 0.1rem 0 0.4rem; font-size: 0.8125rem; color: var(--muted); }
-.stack-list { display: grid; gap: var(--space-stack); }
+.stack-list { display: grid; gap: var(--space-stack); overflow-wrap: anywhere; }
 .stack-list > * { margin: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center; }
 .actions form { margin: 0; }

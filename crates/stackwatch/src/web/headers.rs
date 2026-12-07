@@ -7,12 +7,21 @@
 //! page's own origin; the only other origin is the OIDC issuer's.
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderName, HeaderValue, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
+use crate::config::BaseUrl;
+
 const HSTS: &str = "max-age=31536000";
 const REFERRER_POLICY: &str = "strict-origin-when-cross-origin";
+
+pub(crate) fn same_origin(headers: &HeaderMap, base: &BaseUrl) -> bool {
+    headers
+        .get(header::ORIGIN)
+        .and_then(|origin| origin.to_str().ok())
+        == Some(base.as_str())
+}
 
 /// The origin (scheme and host) of an absolute URL, dropping any path.
 fn origin_of(url: &str) -> &str {

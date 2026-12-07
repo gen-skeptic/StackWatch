@@ -17,6 +17,7 @@ pub(crate) mod login;
 pub mod oidc;
 pub mod session;
 pub mod stack;
+pub(crate) mod workspace;
 
 #[cfg(test)]
 pub(crate) mod testing;

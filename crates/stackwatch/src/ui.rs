@@ -60,6 +60,14 @@ impl Layout {
         }
     }
 
+    pub fn signed_in(title: &'static str, current: &'static str) -> Self {
+        Self {
+            nav: Nav::Account,
+            noindex: true,
+            ..Self::public(title, current)
+        }
+    }
+
     pub fn stylesheet_file(&self) -> &'static str {
         crate::assets::STYLESHEET_FILE
     }
@@ -79,13 +87,7 @@ impl Layout {
     pub fn nav_items(&self) -> Vec<NavItem> {
         let links: &[(&'static str, &'static str)] = match self.nav {
             Nav::Public => &[],
-            Nav::Account => &[
-                ("Stack", "/stack"),
-                ("Sites", "/sites"),
-                ("Alerts", "/alerts"),
-                ("Team", "/teams"),
-                ("Account", "/account"),
-            ],
+            Nav::Account => &[("Stack", "/stack"), ("Account", "/account")],
             Nav::Admin => &[("Agents", "/agents")],
         };
         links

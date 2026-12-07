@@ -231,7 +231,7 @@ pub async fn run(
                     base: state.public_base_url.clone(),
                     limiter: LoginLimiter::default(),
                 };
-                serve::app_with_login(state, login)
+                serve::app_with_login(state, login, database.clone())
             } else {
                 serve::app(state)
             };

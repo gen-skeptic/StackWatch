@@ -12,8 +12,9 @@ use sqlx::migrate::{Migration, MigrationType, Migrator};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{ConnectOptions, PgPool, SqlSafeStr, query, query_scalar, raw_sql};
 use stackwatch::Role;
-use stackwatch::database::tenant::{TeamId, UserId, WebTransaction};
+use stackwatch::database::tenant::{TeamId, UserId, WebTransaction, WorkspaceWrite};
 use stackwatch::web::internal::{InternalState, app};
+use tokio::sync::Barrier;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -329,7 +330,7 @@ async fn tenant_rows_require_transaction_identity_and_team_membership(
     .await?;
     assert_eq!(
         tables,
-        ["app_user", "stack", "team", "team_member"].map(|name| (name.into(), true))
+        ["app_user", "stack", "stack_item", "team", "team_member"].map(|name| (name.into(), true))
     );
 
     let web = login(&pool, "sw_web").await?;
@@ -414,6 +415,275 @@ async fn tenant_rows_require_transaction_identity_and_team_membership(
     Ok(())
 }
 
+#[sqlx::test(migrations = false)]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn personal_workspace_persists_versions_and_isolates_tenants(
+    pool: PgPool,
+) -> sqlx::Result<()> {
+    let migrator = login_migrator(&pool).await?;
+    apply(&migrator);
+    let web = login(&pool, "sw_web").await?;
+    let create_user = "SELECT app.upsert_login('https://workspace.test', $1)";
+    let owner = UserId(
+        query_scalar(create_user)
+            .bind("owner")
+            .fetch_one(&web)
+            .await?,
+    );
+    let visitor = UserId(
+        query_scalar(create_user)
+            .bind("visitor")
+            .fetch_one(&web)
+            .await?,
+    );
+
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    let team = transaction.personal_team(owner).await?.unwrap();
+    assert!(transaction.personal_team(visitor).await?.is_none());
+    assert!(transaction.personal_stacks(team).await?.is_empty());
+    let WorkspaceWrite::Saved(stack) = transaction.create_personal_stack(team, "Laptop").await?
+    else {
+        panic!("expected new personal stack");
+    };
+    assert!(transaction.stack_items(stack.id).await?.is_empty());
+    for version in ["1.2.0", "2.0.0"] {
+        let WorkspaceWrite::Saved(item) = transaction
+            .add_stack_item(stack.id, "Example Tool", "example tool", version)
+            .await?
+        else {
+            panic!("expected new software version");
+        };
+        assert_eq!(item.raw_name, "Example Tool");
+        assert_eq!(item.version_spec, version);
+    }
+    assert_eq!(
+        transaction
+            .add_stack_item(stack.id, "EXAMPLE TOOL", "example tool", "1.2.0")
+            .await?,
+        WorkspaceWrite::AlreadyExists
+    );
+    transaction.commit().await?;
+
+    // A new request sees persisted data only for its own transaction identity.
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    let versions = transaction.stack_items(stack.id).await?;
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].version_spec, "1.2.0");
+    assert_eq!(versions[1].version_spec, "2.0.0");
+    assert_eq!(
+        transaction.personal_stacks(team).await?.as_slice(),
+        std::slice::from_ref(&stack)
+    );
+    transaction.commit().await?;
+
+    let mut transaction = WebTransaction::begin(&web, visitor).await?;
+    let other_team = transaction.personal_team(visitor).await?.unwrap();
+    assert!(transaction.personal_stacks(other_team).await?.is_empty());
+    assert!(transaction.stack_items(stack.id).await?.is_empty());
+    transaction.commit().await?;
+
+    let mut direct = web.begin().await?;
+    query("SELECT pg_catalog.set_config('app.user_id', $1::uuid::text, true)")
+        .bind(visitor.0)
+        .execute(&mut *direct)
+        .await?;
+    let visible: i64 = query_scalar("SELECT count(*) FROM app.stack_item")
+        .fetch_one(&mut *direct)
+        .await?;
+    assert_eq!(visible, 0);
+    let denied = query(
+        "INSERT INTO app.stack_item (stack_id, raw_name, item_key, version_spec)
+         VALUES ($1, 'Other entry', 'other entry', '1.0')",
+    )
+    .bind(stack.id)
+    .execute(&mut *direct)
+    .await
+    .expect_err("database RLS must reject cross-tenant writes independently of the handler");
+    assert_eq!(
+        denied
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("42501")
+    );
+    direct.rollback().await?;
+
+    let unscoped: i64 = query_scalar("SELECT count(*) FROM app.stack_item")
+        .fetch_one(&web)
+        .await?;
+    assert_eq!(unscoped, 0);
+    assert_denied(&web, "UPDATE app.stack_item SET version_spec = '3.0'").await;
+    assert_denied(&web, "DELETE FROM app.stack_item").await;
+    for role in ["sw_worker", "sw_agents", "sw_orphan"] {
+        let runtime = login(&pool, role).await?;
+        assert_denied(&runtime, "SELECT id FROM app.stack_item").await;
+        runtime.close().await;
+    }
+    web.close().await;
+    migrator.close().await;
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn personal_workspace_serializes_concurrent_quota_checks(pool: PgPool) -> sqlx::Result<()> {
+    let migrator = login_migrator(&pool).await?;
+    apply(&migrator);
+    let web = login_with_connections(&pool, "sw_web", 2).await?;
+    let owner = UserId(
+        query_scalar("SELECT app.upsert_login('https://workspace.test', 'concurrent-owner')")
+            .fetch_one(&web)
+            .await?,
+    );
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    let team = transaction.personal_team(owner).await?.unwrap();
+    transaction.commit().await?;
+
+    let stack_barrier = Barrier::new(2);
+    let create = |name: &'static str| {
+        let web = &web;
+        let barrier = &stack_barrier;
+        async move {
+            let mut transaction = WebTransaction::begin(web, owner).await?;
+            barrier.wait().await;
+            let result = transaction.create_personal_stack(team, name).await?;
+            transaction.commit().await?;
+            Ok::<_, sqlx::Error>(result)
+        }
+    };
+    let (left, right) = tokio::join!(create("Laptop"), create("Home server"));
+    let stack = match (left?, right?) {
+        (WorkspaceWrite::Saved(stack), WorkspaceWrite::LimitReached)
+        | (WorkspaceWrite::LimitReached, WorkspaceWrite::Saved(stack)) => stack,
+        others => panic!("expected one new stack and one quota refusal, got {others:?}"),
+    };
+    let stack_id = stack.id;
+
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    // Retain stacks made through the earlier helper, while enforcing one
+    // account-wide item budget even when those stacks both receive writes.
+    let existing = transaction.create_stack(team, "Existing stack").await?;
+    for number in 1..=48 {
+        assert!(matches!(
+            transaction
+                .add_stack_item(
+                    stack_id,
+                    "Example Tool",
+                    "example tool",
+                    &format!("{number}.0")
+                )
+                .await?,
+            WorkspaceWrite::Saved(_)
+        ));
+    }
+    assert!(matches!(
+        transaction
+            .add_stack_item(existing.id, "Example Tool", "example tool", "1.0")
+            .await?,
+        WorkspaceWrite::Saved(_)
+    ));
+    transaction.commit().await?;
+
+    let item_barrier = Barrier::new(2);
+    let add = |stack_id, version: &'static str| {
+        let web = &web;
+        let barrier = &item_barrier;
+        async move {
+            let mut transaction = WebTransaction::begin(web, owner).await?;
+            barrier.wait().await;
+            let result = transaction
+                .add_stack_item(stack_id, "Example Tool", "example tool", version)
+                .await?;
+            transaction.commit().await?;
+            Ok::<_, sqlx::Error>(result)
+        }
+    };
+    let (left, right) = tokio::join!(add(stack_id, "50.0"), add(existing.id, "51.0"));
+    assert!(matches!(
+        (left?, right?),
+        (WorkspaceWrite::Saved(_), WorkspaceWrite::LimitReached)
+            | (WorkspaceWrite::LimitReached, WorkspaceWrite::Saved(_))
+    ));
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    let stacks = transaction.personal_stacks(team).await?;
+    assert_eq!(stacks.len(), 2);
+    assert!(stacks.contains(&stack));
+    assert!(stacks.contains(&existing));
+    let first_stack_count = transaction.stack_items(stack_id).await?.len();
+    let second_stack_count = transaction.stack_items(existing.id).await?.len();
+    assert_eq!(first_stack_count + second_stack_count, 50);
+    transaction.commit().await?;
+    web.close().await;
+    migrator.close().await;
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn personal_item_migration_preserves_existing_stacks(pool: PgPool) -> sqlx::Result<()> {
+    let migrator = login_migrator(&pool).await?;
+    let mut current = sqlx::migrate!("../../migrations");
+    current.dangerous_set_table_name("public._sqlx_migrations");
+    let mut previous = Migrator::with_migrations(
+        current
+            .iter()
+            .filter(|migration| migration.version < 6)
+            .cloned()
+            .collect(),
+    );
+    previous.dangerous_set_table_name("public._sqlx_migrations");
+    previous.run(&migrator).await.unwrap();
+    let web = login(&pool, "sw_web").await?;
+    let owner = UserId(
+        query_scalar("SELECT app.upsert_login('https://workspace.test', 'existing-owner')")
+            .fetch_one(&web)
+            .await?,
+    );
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    let team = transaction.personal_team(owner).await?.unwrap();
+    let original = transaction.create_stack(team, "Existing stack").await?;
+    transaction.commit().await?;
+
+    apply(&migrator);
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    assert_eq!(
+        transaction.stack(team, original.id).await?.as_ref(),
+        Some(&original)
+    );
+    assert!(transaction.stack_items(original.id).await?.is_empty());
+    assert!(matches!(
+        transaction
+            .add_stack_item(original.id, "Example", "example", "1.0")
+            .await?,
+        WorkspaceWrite::Saved(_),
+    ));
+    transaction.commit().await?;
+
+    // Application rollback runs the previous image's forward migrator, leaving
+    // successful later migrations and their data in place.
+    previous.set_ignore_missing(true);
+    previous.run(&migrator).await.unwrap();
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    assert_eq!(
+        transaction.stack_items(original.id).await?[0].version_spec,
+        "1.0"
+    );
+    transaction.commit().await?;
+
+    // Exercise the down file only on this disposable database.
+    current.undo(&migrator, 5).await.unwrap();
+    let exists: bool = query_scalar("SELECT to_regclass('app.stack_item') IS NOT NULL")
+        .fetch_one(&migrator)
+        .await?;
+    assert!(!exists);
+    let mut transaction = WebTransaction::begin(&web, owner).await?;
+    assert_eq!(transaction.stack(team, original.id).await?, Some(original));
+    transaction.commit().await?;
+    web.close().await;
+    migrator.close().await;
+    Ok(())
+}
+
 async fn assert_unscoped(pool: &PgPool, backend: i32) -> sqlx::Result<()> {
     let state: (i32, Option<String>) = sqlx::query_as(
         "SELECT pg_catalog.pg_backend_pid(),
@@ -442,6 +712,14 @@ async fn login_migrator(pool: &PgPool) -> sqlx::Result<PgPool> {
 }
 
 async fn login(pool: &PgPool, role: &str) -> sqlx::Result<PgPool> {
+    login_with_connections(pool, role, 1).await
+}
+
+async fn login_with_connections(
+    pool: &PgPool,
+    role: &str,
+    connections: u32,
+) -> sqlx::Result<PgPool> {
     let seed = std::env::var("STACKWATCH_TEST_ROLE_PASSWORD")
         .expect("set STACKWATCH_TEST_ROLE_PASSWORD when bootstrapping the disposable database");
     let options = (*pool.connect_options())
@@ -449,7 +727,7 @@ async fn login(pool: &PgPool, role: &str) -> sqlx::Result<PgPool> {
         .username(role)
         .password(&format!("{seed}-{role}"));
     let runtime = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(connections)
         .connect_with(options)
         .await?;
     let identity: (String, String) =
