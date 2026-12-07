@@ -21,6 +21,8 @@ use crate::web::session::WebSessionStore;
 use crate::web::stack::HardenedRouter;
 use crate::web::testing::{Actor, Reply, send_request};
 
+mod finding_explanations;
+
 const CLIENT_ID: &str = "fixture-application";
 pub(in crate::web) const FIXTURE_URL: &str = "https://app.example.test";
 const FIXTURE_CODE: &str = "fixture-code";
@@ -894,6 +896,7 @@ async fn exercise_session_cleanup(
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -> sqlx::Result<()> {
     let database = web_pool(&pool).await?;
+    let ai_key = crate::finding_ai::Key::from_encoded(&URL_SAFE_NO_PAD.encode([7; 32])).unwrap();
     sqlx::query("INSERT INTO catalog.package (ecosystem, package_key, name) VALUES ('npm', 'fixture-catalog', 'Fixture catalog entry')")
         .execute(&pool).await?;
     let provider = fixture_provider().await;
@@ -919,6 +922,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
             "synthetic-pepper-for-the-disposable-test".into(),
             "/if/flow/test-unenrollment/".into(),
         ),
+        Some(ai_key.clone()),
     );
 
     let anonymous = browser_request(&app, Method::GET, "/account", None).await;
@@ -985,6 +989,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
     assert!(dashboard_html.contains("Home lab"));
     assert!(dashboard_html.contains("Saved software versions"));
     assert!(!dashboard_html.contains("Other team stack"));
+    finding_explanations::exercise(&app, &active, &pool, &ai_key).await?;
     exercise_account(&app, &active, &pool).await?;
     let active = exercise_step_up(&app, &active, &provider).await;
 

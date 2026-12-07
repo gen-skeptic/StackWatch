@@ -353,6 +353,7 @@ async fn run_one(
 
 pub(crate) async fn run(pool: PgPool) {
     let Ok(client) = http_client() else {
+        tracing::warn!(target: crate::logging::TARGET, event = "site_scanner_configuration_invalid", role = "worker");
         return;
     };
     let mut tick = tokio::time::interval(Duration::from_secs(15));
@@ -365,10 +366,10 @@ pub(crate) async fn run(pool: PgPool) {
     }
 }
 
-fn http_client() -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
+fn http_client() -> Result<reqwest::Client, ()> {
+    crate::worker_egress::configure(reqwest::Client::builder())
+        .map_err(|_| ())?
         .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
         .user_agent(concat!(
             "StackWatch/",
             env!("CARGO_PKG_VERSION"),
@@ -377,6 +378,7 @@ fn http_client() -> Result<reqwest::Client, reqwest::Error> {
         .timeout(Duration::from_secs(15))
         .connect_timeout(Duration::from_secs(5))
         .build()
+        .map_err(|_| ())
 }
 
 #[cfg(test)]

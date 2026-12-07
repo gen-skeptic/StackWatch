@@ -37,6 +37,12 @@ Set `STACKWATCH_SMTP_RELAY`, `STACKWATCH_SMTP_USERNAME`, `STACKWATCH_SMTP_PASSWO
 
 Set `STACKWATCH_SITE_GRADING_ENABLED=true` on Web and Worker after allowing the Worker's fixed public DNS resolver and HTTP Observatory endpoints. Web displays the DNS setup instructions even when checks are disabled.
 
+For an installation with restricted egress, set `STACKWATCH_WORKER_HTTPS_PROXY` on Worker to the HTTP origin of a trusted CONNECT proxy. Allow only TCP 443 to the providers used by enabled features. Catalog refresh uses `storage.googleapis.com`, `www.cisa.gov` and `endoflife.date`. Site verification and grading use `cloudflare-dns.com` and `observatory-api.mdn.mozilla.net`. Finding explanations use `openrouter.ai`. The clients validate each provider's TLS certificate through the tunnel.
+
+To enable **Explain finding**, apply the finding explanation migration and give Web and Worker the same `STACKWATCH_AI_JOB_KEY` from a Kubernetes Secret. Use 32 cryptographically random bytes encoded as URL-safe base64 without padding. This key encrypts individual members' OpenRouter credentials while their requests are queued. Omit it from both roles to disable the feature. Coordinate any rotation across both roles and allow running requests to finish before rotating. A queued request encrypted by the old key will require a fresh submission.
+
+Each member enters an OpenRouter API key and a model ID on a finding. StackWatch sends the advisory identifier or public release cycle, finding category, public data source and the published title when available. The Worker clears the encrypted key from the live queue on claim and makes a single attempt. OpenRouter charges, if any, go to the member's account. Members can check status on the finding page and verify recommendations against the linked source.
+
 Scrape each role's internal `/metrics` endpoint. Worker metrics cover source freshness and availability, match-queue age and depth, SMTP send failures, and the most recent orphan-check outcome. The Web and Agents roles report OIDC discovery failures. Configure routing, the external heartbeat and uptime checks, and the backup and restore rehearsal in GitOps before production rollout.
 
 ## >_ Deletion and orphan checks

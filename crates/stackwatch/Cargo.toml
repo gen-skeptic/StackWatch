@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 askama = { version = "0.16.1", default-features = false, features = ["std", "derive"] }
 async-trait = "0.1.92"
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["ring-io"] }
 base64 = "0.22"
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "multipart", "tokio"] }
 clap = { version = "4.6.10", features = ["derive"] }
@@ -44,12 +45,12 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 url = "2.5"
 uuid = { version = "=1.29.3", features = ["v4", "v7"] }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+zeroize = "1.9.2"
 
 [build-dependencies]
 sha2 = { version = "0.11.3", default-features = false }
 
 [dev-dependencies]
-aws-lc-rs = { version = "1.19.0", default-features = false, features = ["ring-io"] }
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1.54.1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }

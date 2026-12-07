@@ -384,7 +384,7 @@ mod tests {
             base: state.public_base_url.clone(),
             limiter,
         };
-        let app = serve::app_with_login(state, login, database, None);
+        let app = serve::app_with_login(state, login, database, None, None);
         let mut request = Request::get("/login")
             .header("x-forwarded-for", "192.0.2.254, 192.0.2.8")
             .body(Body::empty())
