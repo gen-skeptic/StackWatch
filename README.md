@@ -81,7 +81,7 @@ StackWatch reads public, keyless sources and matches them against your stack.
 
 ## >_ Sign-in and privacy
 
-These commitments are built into the application on `main` ([architecture](docs/architecture.md)); the live preview runs an earlier build.
+These commitments are in the approved design ([architecture](docs/architecture.md)). The application parts are built on `main`; the backup and identity-service parts are set up at deployment. The live preview runs an earlier build.
 
 - **A sign-in service of its own.** StackWatch uses a dedicated Authentik instance only for its public accounts, kept separate from every other service. Sign-up options are GitHub, Google, Microsoft and email with password.
 - **Your stack stays with StackWatch.** Matching is local, alert emails name no software, and backups are encrypted before they leave, with a key the operator holds.
