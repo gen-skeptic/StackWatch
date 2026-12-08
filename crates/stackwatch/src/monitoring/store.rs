@@ -219,6 +219,7 @@ async fn publish(
         Data::Eol(Snapshot::Unchanged) => {
             // A calendar boundary can change a finding even when the feed is unchanged.
             enqueue_products(&mut tx).await?;
+            enqueue_device_lifecycles(&mut tx).await?;
         }
         Data::Kev(Snapshot::Unchanged) => {}
     }
@@ -650,7 +651,25 @@ async fn publish_eol(
             ).build().execute(&mut **tx).await?;
         }
     }
-    enqueue_products(tx).await
+    enqueue_products(tx).await?;
+    enqueue_device_lifecycles(tx).await
+}
+
+async fn enqueue_device_lifecycles(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+    query(
+        "INSERT INTO ops.match_job (subject_kind, subject_key)
+         SELECT 'item', item.id::text
+           FROM app.stack_item AS item
+           JOIN app.stack_import AS batch ON batch.id = item.import_id
+          WHERE batch.kind = 'device' AND item.kind = 'product'
+            AND item.scope IN ('software','kernel') AND item.product_id IS NULL
+            AND item.version_resolved IS NOT NULL AND item.removed_at IS NULL
+         ON CONFLICT (subject_kind,subject_key) DO UPDATE
+            SET generation=ops.match_job.generation+1, enqueued_at=pg_catalog.now(), attempts=0",
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn enqueue_products(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
@@ -704,13 +723,9 @@ mod tests {
         assert_eq!(groups.root("OSV-three"), "CVE-2026-0001");
     }
 
-    #[sqlx::test(migrations = false)]
-    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
-    async fn healthy_snapshots_preserve_acknowledgements_and_failures_never_clear_findings(
-        pool: PgPool,
-    ) -> Result<()> {
+    async fn fixture_roles(pool: &PgPool) -> Result<(PgPool, PgPool)> {
         raw_sql("DO $$ BEGIN EXECUTE format('ALTER DATABASE %I OWNER TO sw_migrator', current_database()); END $$")
-            .execute(&pool).await?;
+            .execute(pool).await?;
         let seed = std::env::var("STACKWATCH_TEST_ROLE_PASSWORD").expect("fixture role password");
         let role = |name: &str| {
             (*pool.connect_options())
@@ -724,6 +739,15 @@ mod tests {
             .unwrap();
         let worker = PgPool::connect_with(role("sw_worker")).await?;
         let web = PgPool::connect_with(role("sw_web")).await?;
+        Ok((worker, web))
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+    async fn healthy_snapshots_preserve_acknowledgements_and_failures_never_clear_findings(
+        pool: PgPool,
+    ) -> Result<()> {
+        let (worker, web) = fixture_roles(&pool).await?;
         let user: Uuid = query_scalar("SELECT app.upsert_login('https://id.example.test','owner')")
             .fetch_one(&web)
             .await?;
@@ -937,6 +961,214 @@ mod tests {
         Ok(())
     }
 
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+    async fn reevaluates_legacy_device_lifecycles_without_rewriting_inventory(
+        pool: PgPool,
+    ) -> Result<()> {
+        let (worker, web) = fixture_roles(&pool).await?;
+        let owner: Uuid =
+            query_scalar("SELECT app.upsert_login('https://id.example.test','owner')")
+                .fetch_one(&web)
+                .await?;
+        let outsider: Uuid =
+            query_scalar("SELECT app.upsert_login('https://id.example.test','outsider')")
+                .fetch_one(&web)
+                .await?;
+        let stack: Uuid = query_scalar(
+            "INSERT INTO app.stack (name,team_id)
+             SELECT 'Fixture',id FROM app.team WHERE personal_owner_id=$1 RETURNING id",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+        .await?;
+        let now = OffsetDateTime::now_utc();
+        let release = |cycle: &str, days: i64| EolRelease {
+            cycle: cycle.into(),
+            eol_from: Some((now.date() + time::Duration::days(days)).to_string()),
+            is_eol: Some(days < 0),
+            released_on: None,
+        };
+        let source = Source::Eol;
+        publish(
+            &worker,
+            source,
+            &checkpoint(&worker, source).await?,
+            now,
+            Data::Eol(Snapshot::Changed {
+                records: vec![
+                    EolProduct {
+                        key: "git".into(),
+                        name: "Git".into(),
+                        identifiers: vec![],
+                        releases: vec![EolRelease {
+                            cycle: "2.56".into(),
+                            eol_from: None,
+                            is_eol: Some(false),
+                            released_on: None,
+                        }],
+                    },
+                    EolProduct {
+                        key: "linux".into(),
+                        name: "Linux Kernel".into(),
+                        identifiers: vec![],
+                        releases: vec![release("7.3", -15), release("7.4", 700)],
+                    },
+                ],
+                validator: Some("fixture-eol".into()),
+            }),
+        )
+        .await?;
+        let import: Uuid = query_scalar(
+            "INSERT INTO app.stack_import (stack_id,kind,source_key,baseline,input_sha256,
+                 confirmation_hash,added,updated,removed,unchanged,warnings,created_by)
+             VALUES ($1,'device','device:fixture',false,pg_catalog.decode(repeat('00',32),'hex'),
+                 pg_catalog.decode(repeat('11',32),'hex'),4,0,0,0,0,$2) RETURNING id",
+        )
+        .bind(stack)
+        .bind(owner)
+        .fetch_one(&pool)
+        .await?;
+
+        for (name, key, version, scope) in [
+            (
+                "Git",
+                "device:fixture:software:git",
+                "git version 2.56.1",
+                "software",
+            ),
+            ("Kernel", "device:fixture:kernel", "7.3.5-arch1-1", "kernel"),
+            (
+                "Chromium",
+                "device:fixture:software:chromium",
+                "158.0.0",
+                "software",
+            ),
+        ] {
+            query(
+                "WITH legacy AS (
+                   INSERT INTO app.stack_item (stack_id,raw_name,item_key,version_spec,kind,
+                            version_resolved,resolution,scope,import_id,source_key)
+                   VALUES ($1,$2,$3,$4,'product',$4,'pinned',$5,$6,'device:fixture')
+                   RETURNING id,version_spec
+                 )
+                 INSERT INTO app.item_check (stack_item_id, checked_at, status, version, evaluator)
+                 SELECT id, now(), 'not_matched', version_spec, 1 FROM legacy",
+            )
+            .bind(stack)
+            .bind(name)
+            .bind(key)
+            .bind(version)
+            .bind(scope)
+            .bind(import)
+            .execute(&pool)
+            .await?;
+        }
+        query(
+            "WITH legacy AS (
+               INSERT INTO app.stack_item (stack_id,raw_name,item_key,version_spec,kind,
+                        version_resolved,resolution,scope,import_id,source_key,ecosystem,package_key)
+               VALUES ($1,'example-native','example-native','1:2.0-1','package',
+                       '1:2.0-1','locked','installed',$2,'device:fixture','pacman','example-native')
+               RETURNING id,version_spec
+             )
+             INSERT INTO app.item_check (stack_item_id, checked_at, status, version, evaluator)
+             SELECT id,now(),'not_matched',version_spec,1 FROM legacy",
+        )
+        .bind(stack)
+        .bind(import)
+        .execute(&pool)
+        .await?;
+        raw_sql(
+            "INSERT INTO ops.evaluator_run (evaluator) VALUES (1);
+             DELETE FROM ops.match_job;",
+        )
+        .execute(&pool)
+        .await?;
+        // A deployment should evaluate saved rows even with no user action or new catalog feed.
+        while process_next(&worker, now).await? {}
+        let mut tx = WebTransaction::begin(&web, UserId(owner)).await?;
+        let rows = tx.stack_items(stack).await?;
+        tx.commit().await?;
+        let git = rows.iter().find(|item| item.raw_name == "Git").unwrap();
+        assert_eq!(git.version_spec, "git version 2.56.1");
+        assert_eq!(git.monitoring_status, "lifecycle_checked");
+        assert!(git.checked_on.is_some());
+        let chromium = rows
+            .iter()
+            .find(|item| item.raw_name == "Chromium")
+            .unwrap();
+        assert_eq!(chromium.monitoring_status, "not_matched");
+        let native = rows
+            .iter()
+            .find(|item| item.raw_name == "example-native")
+            .unwrap();
+        assert_eq!(native.version_spec, "1:2.0-1");
+        assert_eq!(native.monitoring_label(), "No advisory feed");
+        let kernel = rows.iter().find(|item| item.raw_name == "Kernel").unwrap();
+        assert_eq!(kernel.version_spec, "7.3.5-arch1-1");
+        assert_eq!(kernel.monitoring_status, "eol_reached");
+        let finding = kernel
+            .finding_id
+            .expect("visible finding on original version");
+        let (subject, lifecycle_version, evaluated_version, is_baseline): (String, String, String, bool) =
+            query_as(
+                "SELECT subject_key,evidence->>'lifecycle_version',evidence->>'evaluated_version',baseline
+                   FROM app.finding WHERE id=$1",
+            ).bind(finding).fetch_one(&pool).await?;
+        assert_eq!(subject, "eol:linux:7.3");
+        assert_eq!(lifecycle_version, "7.3.5");
+        assert_eq!(evaluated_version, "7.3.5-arch1-1");
+        assert!(
+            is_baseline,
+            "the software was saved before the matcher upgrade"
+        );
+        let mut tx = WebTransaction::begin(&web, UserId(outsider)).await?;
+        assert!(tx.stack_items(stack).await?.is_empty());
+        tx.commit().await?;
+
+        record_failure(&worker, source, OffsetDateTime::now_utc()).await?;
+        query(
+            "UPDATE app.stack_item SET version_spec='7.4.0-arch1-1',version_resolved='7.4.0-arch1-1'
+              WHERE id=$1",
+        ).bind(kernel.id).execute(&pool).await?;
+        assert!(process_next(&worker, now).await?);
+        let state: String = query_scalar("SELECT state FROM app.finding WHERE id=$1")
+            .bind(finding)
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(state, "open");
+
+        publish(
+            &worker,
+            source,
+            &checkpoint(&worker, source).await?,
+            now,
+            Data::Eol(Snapshot::Unchanged),
+        )
+        .await?;
+        assert!(process_next(&worker, now).await?);
+        while process_next(&worker, now).await? {}
+        let (state, reason): (String, String) =
+            query_as("SELECT state,resolved_reason FROM app.finding WHERE id=$1")
+                .bind(finding)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(
+            (state.as_str(), reason.as_str()),
+            ("resolved", "version_changed")
+        );
+        let mut tx = WebTransaction::begin(&web, UserId(owner)).await?;
+        let rows = tx.stack_items(stack).await?;
+        tx.commit().await?;
+        let kernel = rows.iter().find(|item| item.raw_name == "Kernel").unwrap();
+        assert_eq!(kernel.monitoring_status, "lifecycle_checked");
+        assert_eq!(kernel.version_spec, "7.4.0-arch1-1");
+        worker.close().await;
+        web.close().await;
+        Ok(())
+    }
+
     async fn item_for_web(web: &PgPool, user: Uuid, stack: Uuid) -> Result<StackItem> {
         let mut tx = WebTransaction::begin(web, UserId(user)).await?;
         let mut items = tx.stack_items(stack).await?;
@@ -1038,7 +1270,7 @@ mod tests {
         assert!(snapshot.contains("stackwatch_monitoring_source_ready{source=\"osv-go\"} 0\n"));
         assert!(snapshot.contains("stackwatch_monitoring_queue_depth 0\n"));
         let mut tx = worker.begin().await?;
-        start_evaluator_run(&mut tx, 2).await?;
+        start_evaluator_run(&mut tx, 3).await?;
         let queued: Vec<String> =
             query_scalar("SELECT subject_key FROM ops.match_job ORDER BY subject_key")
                 .fetch_all(&mut *tx)
@@ -1048,7 +1280,7 @@ mod tests {
 
         let mut tx = worker.begin().await?;
         query("DELETE FROM ops.match_job").execute(&mut *tx).await?;
-        start_evaluator_run(&mut tx, 2).await?;
+        start_evaluator_run(&mut tx, 3).await?;
         let count: i64 = query_scalar("SELECT count(*) FROM ops.match_job")
             .fetch_one(&mut *tx)
             .await?;

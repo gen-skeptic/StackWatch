@@ -7,7 +7,8 @@
   <dl class="kv">
     <dt>Software</dt><dd>{{ finding.raw_name }} {{ finding.version_spec }}</dd>
     <dt>Stack</dt><dd><a href="/stack/{{ finding.stack_id }}">{{ finding.stack_name }}</a></dd>
-    <dt>Match</dt><dd>{% if finding.confidence == "product_only" %}Product-level notice. Check your version against the source.{% else %}Version match reported by the source.{% endif %}</dd>
+    <dt>Match</dt><dd>{% if let Some(version) = finding.lifecycle_version() %}StackWatch checked the upstream lifecycle for version {{ version }}.{% else if finding.confidence == "product_only" %}Product-level notice. Check your version against the source.{% else %}Version match reported by the source.{% endif %}</dd>
+    {% if let Some(date) = finding.eol_date() %}<dt>End-of-life date</dt><dd><time datetime="{{ date }}">{{ date }}</time></dd>{% endif %}
     <dt>Source</dt><dd>{% if let Some(url) = finding.link() %}<a href="{{ url }}" rel="noreferrer">{{ finding.source() }}</a>{% else %}{{ finding.source() }}{% endif %}</dd>
     <dt>License</dt><dd>{{ finding.license() }}</dd>
   </dl>

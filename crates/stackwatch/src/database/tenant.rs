@@ -43,8 +43,10 @@ impl StackItem {
             "eol_reached" => "End of life",
             "eol_soon" => "End of life soon",
             "checked" => "No known issues",
+            "lifecycle_checked" => "Upstream lifecycle checked",
             "partly_checked" => "Partly checked",
-            "not_matched" => "Not matched",
+            "no_package_advisories" => "No advisory feed",
+            "not_matched" => "No catalog match",
             _ => "Not checked yet",
         }
     }
@@ -158,6 +160,9 @@ impl WebTransaction {
              SELECT item.id, item.raw_name, item.version_spec,
                     CASE WHEN issue.id IS NOT NULL THEN issue.label
                          WHEN checked.status IS NULL THEN 'pending'
+                         WHEN checked.status = 'not_matched' AND item.kind = 'package'
+                              AND item.ecosystem IN ('pacman', 'dpkg', 'snap', 'native')
+                              THEN 'no_package_advisories'
                          WHEN checked.status = 'not_matched' THEN checked.status
                          WHEN main.source IS NULL OR (kev.source IS NULL AND
                               (item.kind = 'package' OR item.import_id IS NULL))
