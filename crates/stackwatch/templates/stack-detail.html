@@ -42,6 +42,17 @@
   {% endif %}
   {% endif %}
   {% if !items.is_empty() %}
+  <details>
+    <summary>What do the check results mean?</summary>
+    <p>Run check now uses the versions already saved here. Import a fresh snapshot after you update a device.</p>
+    <dl class="kv">
+      <dt>Upstream lifecycle checked</dt><dd>StackWatch checked the published support cycle for this version. This check covers end-of-life information.</dd>
+      <dt>No advisory feed</dt><dd>StackWatch saved the package and version. No advisory feed is configured for its package manager.</dd>
+      <dt>No catalog match</dt><dd>StackWatch could not identify the software in its catalogs.</dd>
+      <dt>Partly checked</dt><dd>A release could not be confirmed or some source data is missing or out of date.</dd>
+    </dl>
+    <p><a href="/about-data">See which sources StackWatch checks</a></p>
+  </details>
   <div class="table-wrap" role="region" aria-labelledby="software-caption" tabindex="0">
     <table class="table">
       <caption id="software-caption">Saved software</caption>

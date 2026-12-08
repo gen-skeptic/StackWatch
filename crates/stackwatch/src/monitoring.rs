@@ -1,5 +1,6 @@
 //! Fixed public feeds are downloaded independently of the user's inventory.
 
+mod device_lifecycle;
 mod evaluate;
 mod feeds;
 mod findings;

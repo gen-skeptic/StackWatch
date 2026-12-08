@@ -7,11 +7,12 @@ use sqlx::{PgPool, Postgres, Transaction, query, query_as, query_scalar, types::
 use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use super::device_lifecycle;
 use super::evaluate::{Evaluation, Version, cycle_matches, docker_cycle, evaluate};
 use super::feeds::Conditions;
 use super::{Ecosystem, Error, Result};
 
-const EVALUATOR: i32 = 1;
+const EVALUATOR: i32 = 2;
 const SERIAL_MATCH_LOCK: i64 = 3_272_614_372;
 // Cover the full configured notification window. The outbox applies each member's lead time.
 const EOL_LEAD: Duration = Duration::days(365);
@@ -27,12 +28,14 @@ struct Job {
 struct Item {
     id: Uuid,
     item_key: String,
+    raw_name: String,
     version_spec: String,
     version_resolved: Option<String>,
     ecosystem: String,
     package_key: Option<String>,
     product: Option<Uuid>,
     docker: bool,
+    device_scope: Option<String>,
     baseline_import: bool,
     first_evaluated_at: Option<OffsetDateTime>,
     rebaseline_started_at: Option<OffsetDateTime>,
@@ -176,8 +179,12 @@ pub(super) async fn start_evaluator_run(
                 CASE WHEN item.package_key IS NOT NULL THEN 'package'
                      WHEN item.product_id IS NOT NULL THEN 'product' ELSE 'item' END,
                 COALESCE(item.ecosystem || ':' || item.package_key, item.product_id::text, item.id::text)
-           FROM new_run JOIN app.stack_item AS item ON item.evaluated_with < new_run.evaluator
+           FROM new_run CROSS JOIN app.stack_item AS item
+           LEFT JOIN app.stack_import AS batch ON batch.id = item.import_id
           WHERE item.removed_at IS NULL
+            AND (item.evaluated_with < new_run.evaluator
+                 OR (item.evaluated_with IS NULL AND batch.kind='device'
+                     AND item.kind='product' AND item.scope IN ('software','kernel')))
          ON CONFLICT (subject_kind, subject_key) DO NOTHING",
     )
     .bind(version)
@@ -204,16 +211,20 @@ async fn process_job(
     let mut after = Uuid::nil();
     loop {
         let items: Vec<Item> = query_as(
-            "SELECT item.id, item.item_key, item.version_spec, item.version_resolved, item.ecosystem,
+            "SELECT item.id, item.item_key, item.raw_name, item.version_spec, item.version_resolved, item.ecosystem,
                     item.package_key, COALESCE(item.product_id, docker.product_id) AS product,
                     (item.kind='product' AND item.import_id IS NOT NULL) AS docker,
+                    CASE WHEN batch.kind='device' AND item.kind='product' THEN item.scope END AS device_scope,
                     COALESCE(batch.baseline, false) AS baseline_import,
                     item.first_evaluated_at, evaluator.started_at AS rebaseline_started_at,
                     item.created_at, (item.removed_at IS NOT NULL) AS removed
                FROM app.stack_item AS item
                LEFT JOIN app.stack_import AS batch ON batch.id = item.import_id
                LEFT JOIN ops.evaluator_run AS evaluator ON evaluator.evaluator=$6
-                    AND item.evaluated_with < evaluator.evaluator
+                    AND (item.evaluated_with < evaluator.evaluator
+                         OR (item.evaluated_with IS NULL AND batch.kind='device'
+                             AND item.kind='product' AND item.scope IN ('software','kernel')
+                             AND item.created_at <= evaluator.started_at))
                LEFT JOIN catalog.product_docker AS docker ON item.product_id IS NULL
                     AND item.kind='product' AND item.import_id IS NOT NULL AND docker.repository=item.item_key
               WHERE item.id > $5
@@ -309,7 +320,22 @@ async fn evaluate_item(
     ) {
         evaluate_package(tx, item, ecosystem, key).await?
     } else if let Some(product) = item.product {
-        evaluate_product(tx, item, product, now.date()).await?
+        evaluate_product(tx, item, product, now.date(), None).await?
+    } else if let Some(release) = item
+        .device_scope
+        .as_deref()
+        .zip(item.version_resolved.as_deref())
+        .and_then(|(scope, version)| device_lifecycle::identify(scope, &item.raw_name, version))
+    {
+        let product = query_scalar("SELECT id FROM catalog.product WHERE key=$1")
+            .bind(release.product)
+            .fetch_optional(&mut **tx)
+            .await?;
+        if let Some(product) = product {
+            evaluate_product(tx, item, product, now.date(), Some(release.version)).await?
+        } else {
+            Matches::empty("partly_checked")
+        }
     } else {
         Matches::empty("not_matched")
     };
@@ -483,9 +509,13 @@ async fn evaluate_product(
     item: &Item,
     product: Uuid,
     today: Date,
+    upstream_version: Option<&str>,
 ) -> Result<Matches> {
     let eol_fresh = fresh(tx, "eol", 24).await?;
-    let kev_fresh = item.docker || fresh(tx, "kev", 3).await?;
+    let mut matches = Matches::empty("partly_checked");
+    if upstream_version.is_some() && !eol_fresh {
+        return Ok(matches);
+    }
     let releases: Vec<ProductRelease> = query_as(
         "SELECT product.key, product.name, release.cycle, release.eol_from,
                 release.is_eol, release.bootstrap, release.introduced_at
@@ -496,9 +526,11 @@ async fn evaluate_product(
     .bind(product)
     .fetch_all(&mut **tx)
     .await?;
-    let mut matches = Matches::empty("partly_checked");
     let mut completed = false;
     if let Some(release) = releases.into_iter().find(|release| {
+        if let Some(version) = upstream_version {
+            return cycle_matches(version, &release.cycle);
+        }
         let reviewed = item
             .docker
             .then(|| docker_cycle(&release.key, &item.item_key, &item.version_spec))
@@ -526,18 +558,22 @@ async fn evaluate_product(
         completed = release.eol_from.is_some() || release.is_eol.is_some();
         if let Some(status) = status {
             let date = release.eol_from.map(|date| date.to_string());
+            let mut evidence = json!({
+                "title": format!("{} {}", release.name, release.cycle),
+                "source": "endoflife.date",
+                "source_url": format!("https://endoflife.date/{}", release.key),
+                "license": "MIT",
+                "eol_date": date,
+                "status": status,
+            });
+            if let Some(version) = upstream_version {
+                evidence["lifecycle_version"] = json!(version);
+            }
             matches.record(Finding {
                 kind: "eol",
                 subject,
                 confidence: "version_matched",
-                evidence: json!({
-                    "title": format!("{} {}", release.name, release.cycle),
-                    "source": "endoflife.date",
-                    "source_url": format!("https://endoflife.date/{}", release.key),
-                    "license": "MIT",
-                    "eol_date": date,
-                    "status": status,
-                }),
+                evidence,
                 bootstrap: release.bootstrap,
                 introduced_at: release.introduced_at,
                 opened_event: status,
@@ -546,6 +582,14 @@ async fn evaluate_product(
             matches.definitive.insert((subject, false));
         }
     }
+    matches.evaluated = completed && eol_fresh;
+    if upstream_version.is_some() {
+        if matches.evaluated && matches.records.is_empty() {
+            matches.status = "lifecycle_checked";
+        }
+        return Ok(matches);
+    }
+    let kev_fresh = item.docker || fresh(tx, "kev", 3).await?;
     let mut kev_covered = item.docker;
     if !item.docker {
         kev_covered = query_scalar(
@@ -590,7 +634,6 @@ async fn evaluate_product(
     if completed && eol_fresh && kev_fresh && kev_covered {
         matches.status = "checked";
     }
-    matches.evaluated = completed && eol_fresh;
     Ok(matches)
 }
 
@@ -602,6 +645,8 @@ async fn reconcile(
     version_changed: bool,
     now: OffsetDateTime,
 ) -> Result<()> {
+    let lifecycle_confirmed = matches.status == "checked"
+        || (item.device_scope.is_some() && item.product.is_none() && matches.evaluated);
     let mut retained = BTreeSet::new();
     for (key, finding) in &matches.records {
         let equivalent =
@@ -665,7 +710,7 @@ async fn reconcile(
         let reason = if matches.withdrawn.contains(&key) && !matches.definitive.contains(&key) {
             Some("withdrawn")
         } else if matches.definitive.contains(&key)
-            || (version_changed && matches.status == "checked" && row.kind == "eol")
+            || (version_changed && lifecycle_confirmed && row.kind == "eol")
         {
             Some(if version_changed {
                 "version_changed"

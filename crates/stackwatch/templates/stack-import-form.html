@@ -8,7 +8,7 @@
     <summary>Which format should I choose?</summary>
     <dl>
       <dt>Device inventory JSON</dt>
-      <dd>Use a snapshot with <code>id</code>, <code>name</code>, <code>os</code>, <code>packages</code>, <code>versions</code>, and <code>workloads</code>. Use a separate label for each device. Some saved software may have no matching monitoring source.</dd>
+      <dd>Use a snapshot with <code>id</code>, <code>name</code>, <code>os</code>, <code>packages</code>, <code>versions</code>, and <code>workloads</code>. Use a separate label for each device. StackWatch checks the published support cycle of supported software and saves native packages for inventory.</dd>
       <dt>npm package.json or package-lock.json</dt>
       <dd>Use the npm manifest for declared dependencies or the lockfile for exact installed versions.</dd>
       <dt>Docker Compose YAML</dt>

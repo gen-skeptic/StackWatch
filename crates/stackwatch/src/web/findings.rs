@@ -97,6 +97,10 @@ impl Finding {
             .unwrap_or("Source unavailable")
     }
 
+    fn lifecycle_version(&self) -> Option<&str> {
+        self.evidence["lifecycle_version"].as_str()
+    }
+
     fn license(&self) -> &str {
         self.evidence["license"]
             .as_str()
