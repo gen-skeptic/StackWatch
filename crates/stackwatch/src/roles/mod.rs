@@ -290,7 +290,7 @@ pub async fn run(
             })?;
             let finding_ai = crate::finding_ai::Key::from_env()
                 .map_err(|_| io::Error::other("Invalid STACKWATCH_AI_JOB_KEY"))?;
-            let database = serving_pool(c.common.database_url);
+            let database = crate::database::worker_pool(c.common.database_url);
             background.spawn(worker::run(database.clone()));
             if let Some(mailer) = c.mailer {
                 background.spawn(crate::mail::run(database.clone(), mailer));
