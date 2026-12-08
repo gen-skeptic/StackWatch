@@ -16,6 +16,7 @@ const MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 // Explicit on first creation so all roles see the same ledger regardless of search_path.
 const MIGRATION_TABLE: &str = "public._sqlx_migrations";
 const READINESS_TIMEOUT: Duration = Duration::from_secs(1);
+const WORKER_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 const MIGRATION_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MIGRATION_SESSION_OPTIONS: [(&str, &str); 2] =
     [("lock_timeout", "5s"), ("statement_timeout", "30s")];
@@ -30,9 +31,19 @@ static EXPECTED_VERSIONS: LazyLock<Vec<i64>> = LazyLock::new(|| {
 
 /// Connect on the first probe. Liveness and listener startup are independent of PostgreSQL.
 pub(crate) fn serving_pool(url: DatabaseUrl) -> PgPool {
+    connect_lazy(url, READINESS_TIMEOUT)
+}
+
+pub(crate) fn worker_pool(url: DatabaseUrl) -> PgPool {
+    // Several jobs acquire connections at startup. Only the HTTP readiness
+    // probe needs to give up after one second.
+    connect_lazy(url, WORKER_ACQUIRE_TIMEOUT)
+}
+
+fn connect_lazy(url: DatabaseUrl, acquire_timeout: Duration) -> PgPool {
     PgPoolOptions::new()
         .max_connections(2)
-        .acquire_timeout(READINESS_TIMEOUT)
+        .acquire_timeout(acquire_timeout)
         .after_connect(|connection, _| {
             Box::pin(async move {
                 // PostgreSQL must release a blocked probe even if its HTTP caller has left.
@@ -102,6 +113,31 @@ mod tests {
     use super::*;
     use sqlx::migrate::Migrate;
     use sqlx::{ConnectOptions, query};
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+    async fn worker_can_wait_for_connections_after_readiness_deadline(
+        pool: PgPool,
+    ) -> sqlx::Result<()> {
+        let url = DatabaseUrl::parse(pool.connect_options().to_url_lossy().as_str()).unwrap();
+        migrate(url.clone()).await.unwrap();
+        let worker = worker_pool(url);
+        assert!(schema_ready(&worker).await);
+
+        let held = (worker.acquire().await?, worker.acquire().await?);
+        let (ready, background, ()) = tokio::join!(
+            schema_ready(&worker),
+            query_scalar::<_, i32>("SELECT 1").fetch_one(&worker),
+            async {
+                tokio::time::sleep(Duration::from_millis(1_200)).await;
+                drop(held);
+            },
+        );
+        assert!(!ready);
+        assert_eq!(background?, 1);
+        assert!(schema_ready(&worker).await);
+        Ok(())
+    }
 
     #[sqlx::test(migrations = false)]
     #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
