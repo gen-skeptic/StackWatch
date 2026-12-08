@@ -37,7 +37,9 @@ use crate::database::tenant::{
 use crate::ui::{self, Layout};
 
 mod imports;
+mod match_review;
 mod parsed_inventory;
+mod recommendations;
 
 pub(crate) const STACKS_PATH: &str = "/stack";
 const STACK_NAME_MAX: usize = 80;
@@ -56,6 +58,7 @@ pub(crate) struct WorkspaceState {
     base: BaseUrl,
     clock: SharedClock,
     monitoring_enabled: bool,
+    recommendations: Option<crate::finding_ai::Key>,
     writes: Arc<Mutex<VecDeque<WorkspaceWriteAttempt>>>,
 }
 
@@ -66,8 +69,14 @@ impl WorkspaceState {
             base,
             clock,
             monitoring_enabled: crate::monitoring::enabled(),
+            recommendations: None,
             writes: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_recommendations(mut self, key: Option<crate::finding_ai::Key>) -> Self {
+        self.recommendations = key;
+        self
     }
 
     fn allow_write(&self, user: UserId, address: Option<ClientAddr>) -> bool {
@@ -111,6 +120,20 @@ pub(crate) fn routes(state: WorkspaceState) -> Routes {
                 .layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
         )
         .route(Access::SignedIn, "/stack/{id}", get(stack_detail))
+        .route(
+            Access::SignedIn,
+            "/stack/{id}/recommendations",
+            get(recommendations::page)
+                .post(recommendations::submit)
+                .layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
+        )
+        .route(
+            Access::SignedIn,
+            "/stack/{id}/items/{item}/match",
+            get(match_review::page)
+                .post(match_review::submit)
+                .layer(DefaultBodyLimit::max(WORKSPACE_FORM_MAX)),
+        )
         .route(
             Access::SignedIn,
             "/stack/{id}/check",
@@ -310,6 +333,7 @@ async fn stack_detail(
         check_pending,
         check_notice,
         check_csrf,
+        recommendations_enabled: state.recommendations.is_some(),
     }))
 }
 
@@ -689,6 +713,7 @@ struct StackPage {
     check_pending: bool,
     check_notice: Option<&'static str>,
     check_csrf: Option<String>,
+    recommendations_enabled: bool,
 }
 
 #[derive(Template)]

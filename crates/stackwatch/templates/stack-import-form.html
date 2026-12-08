@@ -9,6 +9,8 @@
     <dl>
       <dt>Device inventory JSON</dt>
       <dd>Use a snapshot with <code>id</code>, <code>name</code>, <code>os</code>, <code>packages</code>, <code>versions</code>, and <code>workloads</code>. Use a separate label for each device. StackWatch checks the published support cycle of supported software and saves native packages for inventory.</dd>
+      <dt>Software bill of materials (SBOM)</dt>
+      <dd>Use CycloneDX 1.x or SPDX 2.x JSON. Include exact, versioned package URLs for npm, PyPI, Go modules, or crates.io.</dd>
       <dt>npm package.json or package-lock.json</dt>
       <dd>Use the npm manifest for declared dependencies or the lockfile for exact installed versions.</dd>
       <dt>Docker Compose YAML</dt>
@@ -28,6 +30,7 @@
       <select id="import-format" name="format" required>
         <option value="">Choose a format</option>
         <option value="device"{% if format == "device" %} selected{% endif %}>Device inventory JSON</option>
+        <option value="sbom"{% if format == "sbom" %} selected{% endif %}>CycloneDX or SPDX SBOM JSON</option>
         <option value="package"{% if format == "package" %} selected{% endif %}>npm package.json</option>
         <option value="lockfile"{% if format == "lockfile" %} selected{% endif %}>npm package-lock.json (v1–3)</option>
         <option value="compose"{% if format == "compose" %} selected{% endif %}>Docker Compose YAML</option>
@@ -41,7 +44,7 @@
     </div>
     <div class="field">
       <label for="import-file">Upload a file</label>
-      <p class="hint" id="file-hint">Up to 10 MiB for device inventories, npm lockfiles, or Kubernetes manifests and 256 KiB for other files.</p>
+      <p class="hint" id="file-hint">Up to 10 MiB for device inventories, SBOMs, npm lockfiles, and Kubernetes manifests. Other uploads have a 256 KiB limit.</p>
       <input id="import-file" name="file" type="file" accept=".json,.yaml,.yml" aria-describedby="file-hint">
     </div>
     <div class="field">

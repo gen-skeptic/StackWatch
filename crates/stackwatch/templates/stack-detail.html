@@ -42,12 +42,16 @@
   {% endif %}
   {% endif %}
   {% if !items.is_empty() %}
+  {% if recommendations_enabled %}
+  <div class="actions"><a class="button" href="/stack/{{ stack.id }}/recommendations">Get recommendations</a></div>
+  {% endif %}
   <details>
     <summary>What do the check results mean?</summary>
     <p>Run check now uses the versions already saved here. Import a fresh snapshot after you update a device.</p>
     <dl class="kv">
       <dt>Upstream lifecycle checked</dt><dd>StackWatch checked the published support cycle for this version. This check covers end-of-life information.</dd>
       <dt>No advisory feed</dt><dd>StackWatch saved the package and version. No advisory feed is configured for its package manager.</dd>
+      <dt>Arch repository version</dt><dd>The current package version listed by the official x86-64 Arch repositories. A newer version is an update signal for packages from those repositories.</dd>
       <dt>No catalog match</dt><dd>StackWatch could not identify the software in its catalogs.</dd>
       <dt>Partly checked</dt><dd>A release could not be confirmed or some source data is missing or out of date.</dd>
     </dl>
@@ -61,7 +65,7 @@
       </thead>
       <tbody>
         {% for item in items %}
-        <tr>
+        <tr id="item-{{ item.id }}">
           <th scope="row">{{ item.raw_name }}</th>
           <td class="mono">{{ item.version_spec }}</td>
           <td>
@@ -69,6 +73,12 @@
             {% when Some with (id) %}<a href="/findings/{{ id }}">{{ item.monitoring_label() }}</a>
             {% when None %}{{ item.monitoring_label() }}{% if item.needs_lockfile %}. Add a lockfile to check the exact version.{% endif %}
             {% endmatch %}
+            {% if let Some(reference) = item.arch_reference() %}
+            <div class="hint">Arch x86-64 repository <code>{{ reference.version }}</code>{% if reference.newer %} · Newer version available{% endif %}</div>
+            {% endif %}
+            {% if recommendations_enabled && item.is_product && (item.monitoring_status == "not_matched" || item.monitoring_status == "partly_checked") %}
+            <div><a href="/stack/{{ stack.id }}/items/{{ item.id }}/match">Review match</a></div>
+            {% endif %}
           </td>
           <td>{% match item.checked_on %}{% when Some with (date) %}<time datetime="{{ date }}Z">{{ date }}</time>{% when None %}—{% endmatch %}</td>
           {% if editable %}<td><a href="/stack/{{ stack.id }}/items/{{ item.id }}/remove" aria-label="Remove {{ item.raw_name }} {{ item.version_spec }}">Remove</a></td>{% endif %}

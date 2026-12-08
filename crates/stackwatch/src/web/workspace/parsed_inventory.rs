@@ -11,6 +11,7 @@ use url::Url;
 use crate::database::tenant::inventory::ParsedItem;
 
 mod device;
+mod sbom;
 
 pub(super) const PASTE_MAX: usize = 256 * 1024;
 pub(super) const UPLOAD_MAX: usize = 10 * 1024 * 1024;
@@ -24,6 +25,7 @@ pub(super) enum ImportKind {
     Compose,
     Kubernetes,
     Device,
+    Sbom,
 }
 
 impl ImportKind {
@@ -34,6 +36,7 @@ impl ImportKind {
             Self::Compose => "compose",
             Self::Kubernetes => "kubernetes",
             Self::Device => "device",
+            Self::Sbom => "sbom",
         }
     }
 
@@ -50,7 +53,7 @@ impl ImportKind {
                     "yaml" | "yml" | "json"
                 )
             }),
-            Self::Device => name
+            Self::Device | Self::Sbom => name
                 .rsplit_once('.')
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("json")),
         }
@@ -69,6 +72,8 @@ pub(super) enum ParseError {
     Syntax,
     ItemLimit,
     UnsupportedOnly,
+    SbomComplexity,
+    UnsupportedSbom,
 }
 
 impl ParseError {
@@ -80,6 +85,12 @@ impl ParseError {
             Self::ItemLimit => "This import lists more than 5,000 distinct software entries.",
             Self::UnsupportedOnly => {
                 "The file had no software entries that could be read. Check the selected format."
+            }
+            Self::SbomComplexity => {
+                "This SBOM has too many nested sections or records. Split it into smaller files."
+            }
+            Self::UnsupportedSbom => {
+                "This SBOM contains no supported versioned package URLs. Use package URLs for npm, PyPI, Go modules, or crates.io."
             }
         }
     }
@@ -119,7 +130,9 @@ impl Inventory {
 
 pub(super) fn parse(kind: ImportKind, bytes: &[u8]) -> Result<ParsedImport, ParseError> {
     let limit = match kind {
-        ImportKind::Lockfile | ImportKind::Kubernetes | ImportKind::Device => UPLOAD_MAX,
+        ImportKind::Lockfile | ImportKind::Kubernetes | ImportKind::Device | ImportKind::Sbom => {
+            UPLOAD_MAX
+        }
         ImportKind::Package | ImportKind::Compose => PASTE_MAX,
     };
     if bytes.len() > limit {
@@ -136,6 +149,7 @@ pub(super) fn parse(kind: ImportKind, bytes: &[u8]) -> Result<ParsedImport, Pars
         ImportKind::Compose => compose(text, &mut inventory)?,
         ImportKind::Kubernetes => kubernetes(text, &mut inventory)?,
         ImportKind::Device => device::parse(text, &mut inventory)?,
+        ImportKind::Sbom => sbom::parse(text, &mut inventory)?,
     }
     if inventory.items.is_empty() && inventory.warnings > 0 {
         return Err(ParseError::UnsupportedOnly);

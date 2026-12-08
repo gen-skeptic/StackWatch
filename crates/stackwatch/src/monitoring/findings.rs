@@ -12,7 +12,7 @@ use super::evaluate::{Evaluation, Version, cycle_matches, docker_cycle, evaluate
 use super::feeds::Conditions;
 use super::{Ecosystem, Error, Result};
 
-const EVALUATOR: i32 = 2;
+const EVALUATOR: i32 = 3;
 const SERIAL_MATCH_LOCK: i64 = 3_272_614_372;
 // Cover the full configured notification window. The outbox applies each member's lead time.
 const EOL_LEAD: Duration = Duration::days(365);
@@ -69,6 +69,7 @@ struct ProductRelease {
     cycle: String,
     eol_from: Option<Date>,
     is_eol: Option<bool>,
+    released_on: Option<Date>,
     bootstrap: bool,
     introduced_at: OffsetDateTime,
 }
@@ -252,6 +253,7 @@ struct Matches {
     withdrawn: BTreeSet<(String, bool)>,
     status: &'static str,
     evaluated: bool,
+    released_on: Option<Date>,
 }
 
 impl Matches {
@@ -263,6 +265,7 @@ impl Matches {
             withdrawn: BTreeSet::new(),
             status,
             evaluated: false,
+            released_on: None,
         }
     }
 
@@ -345,16 +348,17 @@ async fn evaluate_item(
     }
     reconcile(tx, item, &prior, &matches, version_changed, now).await?;
     query(
-        "INSERT INTO app.item_check (stack_item_id, checked_at, status, version, evaluator)
-             VALUES ($1,$2,$3,$4,$5) ON CONFLICT (stack_item_id) DO UPDATE
+        "INSERT INTO app.item_check (stack_item_id, checked_at, status, version, evaluator, released_on)
+             VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (stack_item_id) DO UPDATE
              SET checked_at=EXCLUDED.checked_at,status=EXCLUDED.status,
-                 version=EXCLUDED.version,evaluator=EXCLUDED.evaluator",
+                 version=EXCLUDED.version,evaluator=EXCLUDED.evaluator,released_on=EXCLUDED.released_on",
     )
     .bind(item.id)
     .bind(now)
     .bind(matches.status)
     .bind(evaluated_version)
     .bind(EVALUATOR)
+    .bind(matches.released_on)
     .execute(&mut **tx)
     .await?;
     if matches.evaluated {
@@ -518,7 +522,7 @@ async fn evaluate_product(
     }
     let releases: Vec<ProductRelease> = query_as(
         "SELECT product.key, product.name, release.cycle, release.eol_from,
-                release.is_eol, release.bootstrap, release.introduced_at
+                release.is_eol, release.released_on, release.bootstrap, release.introduced_at
            FROM catalog.product AS product
            JOIN catalog.eol_release AS release ON release.product_id=product.id
           WHERE product.id=$1 ORDER BY char_length(release.cycle) DESC, release.cycle",
@@ -543,6 +547,9 @@ async fn evaluate_product(
                 .is_some_and(|version| cycle_matches(version, &release.cycle)),
         }
     }) {
+        if eol_fresh {
+            matches.released_on = release.released_on.filter(|date| *date <= today);
+        }
         let subject = format!("eol:{}:{}", release.key, release.cycle);
         let status =
             if release.eol_from.is_some_and(|date| date <= today) || release.is_eol == Some(true) {

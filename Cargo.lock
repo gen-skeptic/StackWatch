@@ -9,6 +9,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "amivuln-version"
+version = "1.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fae66f76f6966f411807aa232fddcf82fc87ff9a89c92beefda3fc6c00a64eaf"
+
+[[package]]
 name = "annotate-snippets"
 version = "0.12.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -679,6 +685,16 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -2409,12 +2425,14 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "stackwatch"
 version = "0.0.0"
 dependencies = [
+ "amivuln-version",
  "askama",
  "async-trait",
  "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "clap",
+ "flate2",
  "futures-util",
  "hmac",
  "hyper",
@@ -2422,6 +2440,7 @@ dependencies = [
  "jwtf-proto",
  "lettre",
  "pep440_rs",
+ "percent-encoding",
  "psl",
  "reqwest",
  "semver",
@@ -2431,6 +2450,7 @@ dependencies = [
  "sha2",
  "sqlx",
  "subtle",
+ "tar",
  "tempfile",
  "time",
  "tokio",
@@ -2441,8 +2461,8 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "zip",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -2508,6 +2528,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
 ]
 
 [[package]]

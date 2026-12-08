@@ -22,6 +22,7 @@ use crate::web::stack::HardenedRouter;
 use crate::web::testing::{Actor, Reply, send_request};
 
 mod finding_explanations;
+mod workspace_insights;
 
 const CLIENT_ID: &str = "fixture-application";
 pub(in crate::web) const FIXTURE_URL: &str = "https://app.example.test";
@@ -542,11 +543,36 @@ async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &s
     let device_upload = format!(
         "name=\"file\"; filename=\"laptop.json\"\r\nContent-Type: application/json\r\n\r\n{device}"
     );
-    for (kind, input, expected) in [
-        ("compose", upload, &["nginx", "postgres"][..]),
-        ("kubernetes", paste, &["redis"][..]),
+    let cyclonedx = r#"{
+        "bomFormat":"CycloneDX","specVersion":"1.6","version":1,
+        "components":[
+            {"type":"library","name":"Fixture_Python","version":"1.2.0","purl":"pkg:pypi/Fixture_Python@1.2.0","description":"synthetic-manifest-secret"},
+            {"type":"library","name":"fixture-native","version":"1.0","purl":"pkg:deb/debian/fixture-native@1.0"}
+        ]
+    }"#;
+    let spdx = r#"{
+        "spdxVersion":"SPDX-2.3","name":"synthetic-manifest-secret",
+        "packages":[
+            {"SPDXID":"SPDXRef-Rust","name":"fixture_rust","versionInfo":"4.2.0","externalRefs":[
+                {"referenceCategory":"PACKAGE-MANAGER","referenceType":"purl","referenceLocator":"pkg:cargo/fixture_rust@4.2.0"}
+            ]}
+        ]
+    }"#;
+    let cdx_upload = format!(
+        "name=\"file\"; filename=\"fixture.cdx.json\"\r\nContent-Type: application/json\r\n\r\n{cyclonedx}"
+    );
+    let spdx_paste = format!("name=\"paste\"\r\n\r\n{spdx}");
+    for (kind, label, input, expected) in [
+        (
+            "compose",
+            "Compose fixture",
+            upload,
+            &["nginx", "postgres"][..],
+        ),
+        ("kubernetes", "Kubernetes fixture", paste, &["redis"][..]),
         (
             "device",
+            "Device fixture",
             device_upload,
             &[
                 "Arch Linux",
@@ -555,11 +581,23 @@ async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &s
                 "1:1.2.3-4",
             ][..],
         ),
+        (
+            "sbom",
+            "CycloneDX fixture",
+            cdx_upload,
+            &["fixture-python", "1.2.0"][..],
+        ),
+        (
+            "sbom",
+            "SPDX fixture",
+            spdx_paste,
+            &["fixture_rust", "4.2.0"][..],
+        ),
     ] {
         let body = format!(
             "--fixture\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{csrf}\r\n\
              --fixture\r\nContent-Disposition: form-data; name=\"format\"\r\n\r\n{kind}\r\n\
-             --fixture\r\nContent-Disposition: form-data; name=\"label\"\r\n\r\n{kind} fixture\r\n\
+             --fixture\r\nContent-Disposition: form-data; name=\"label\"\r\n\r\n{label}\r\n\
              --fixture\r\nContent-Disposition: form-data; {input}\r\n--fixture--\r\n"
         );
         let request = Request::post(format!("{stack}/import/preview"))
@@ -576,6 +614,10 @@ async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &s
         assert_eq!(preview.status, StatusCode::OK);
         let html = String::from_utf8_lossy(&preview.body);
         assert!(!html.contains("synthetic-manifest-secret"));
+        if label == "CycloneDX fixture" {
+            assert!(html.contains("1 SBOM entry was skipped"));
+            assert!(!html.contains("fixture-native"));
+        }
         let before = browser_request(app, Method::GET, stack, Some(cookie)).await;
         for entry in expected {
             assert!(html.contains(entry));
@@ -590,8 +632,10 @@ async fn exercise_manifest_imports(app: &HardenedRouter, cookie: &str, stack: &s
         )
         .await;
         let after = browser_request(app, Method::GET, stack, Some(cookie)).await;
+        let html = String::from_utf8_lossy(&after.body);
+        assert!(!html.contains("synthetic-manifest-secret"));
         for entry in expected {
-            assert!(String::from_utf8_lossy(&after.body).contains(entry));
+            assert!(html.contains(entry));
         }
     }
 }
@@ -749,11 +793,13 @@ async fn exercise_account(app: &HardenedRouter, cookie: &str, admin: &PgPool) ->
     assert_eq!(
         versions,
         [
+            "1.2.0",
             "1.2.3",
             "1.26",
             "17",
             "1:1.2.3-4",
             "3.5.0",
+            "4.2.0",
             "6.18.1-arch1-1",
             "7.4",
             "Version unreported",
@@ -991,6 +1037,7 @@ async fn web_router_signs_in_persists_and_revokes_a_real_session(pool: PgPool) -
     assert!(!dashboard_html.contains("Other team stack"));
     finding_explanations::exercise(&app, &active, &pool, &ai_key).await?;
     exercise_account(&app, &active, &pool).await?;
+    workspace_insights::exercise(&app, &active, &pool).await?;
     let active = exercise_step_up(&app, &active, &provider).await;
 
     let stylesheet = format!("/static/{}", crate::assets::STYLESHEET_FILE);

@@ -1270,7 +1270,7 @@ mod tests {
         assert!(snapshot.contains("stackwatch_monitoring_source_ready{source=\"osv-go\"} 0\n"));
         assert!(snapshot.contains("stackwatch_monitoring_queue_depth 0\n"));
         let mut tx = worker.begin().await?;
-        start_evaluator_run(&mut tx, 3).await?;
+        start_evaluator_run(&mut tx, 4).await?;
         let queued: Vec<String> =
             query_scalar("SELECT subject_key FROM ops.match_job ORDER BY subject_key")
                 .fetch_all(&mut *tx)
@@ -1280,7 +1280,7 @@ mod tests {
 
         let mut tx = worker.begin().await?;
         query("DELETE FROM ops.match_job").execute(&mut *tx).await?;
-        start_evaluator_run(&mut tx, 3).await?;
+        start_evaluator_run(&mut tx, 4).await?;
         let count: i64 = query_scalar("SELECT count(*) FROM ops.match_job")
             .fetch_one(&mut *tx)
             .await?;

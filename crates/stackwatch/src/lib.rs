@@ -9,6 +9,7 @@
 //! (`clock`) and an `app(state)` function (`roles`), so tests and
 //! `main` build the same router.
 
+pub(crate) mod arch_updates;
 pub mod assets;
 pub mod clock;
 pub mod config;

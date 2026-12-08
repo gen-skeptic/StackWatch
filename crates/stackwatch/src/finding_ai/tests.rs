@@ -1,7 +1,8 @@
 use super::*;
 use crate::database::tenant::{UserId, WebTransaction};
-use axum::{Router, response::Redirect, routing::post};
+use axum::{Router, body::Bytes, response::Redirect, routing::post};
 use sqlx::raw_sql;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const FIXTURE_KEY: &str = "sk-or-v1-local-test-key";
 const FIXTURE_MODEL: &str = "example/fixture:free";
@@ -34,15 +35,15 @@ fn key_envelope_is_random_and_bound_to_the_approved_request() {
         model: FIXTURE_MODEL,
         facts: &facts,
     };
-    let envelope = key.seal(&identity, FIXTURE_KEY).unwrap();
-    assert_ne!(envelope, key.seal(&identity, FIXTURE_KEY).unwrap());
+    let envelope = key.seal(identity.aad(), FIXTURE_KEY).unwrap();
+    assert_ne!(envelope, key.seal(identity.aad(), FIXTURE_KEY).unwrap());
     assert!(
         !envelope
             .windows(FIXTURE_KEY.len())
             .any(|bytes| bytes == FIXTURE_KEY.as_bytes())
     );
     assert_eq!(
-        key.open(&identity, &envelope).unwrap().as_slice(),
+        key.open(identity.aad(), &envelope).unwrap().as_slice(),
         FIXTURE_KEY.as_bytes()
     );
     for different in [
@@ -67,9 +68,9 @@ fn key_envelope_is_random_and_bound_to_the_approved_request() {
             ..identity
         },
     ] {
-        assert!(key.open(&different, &envelope).is_err());
+        assert!(key.open(different.aad(), &envelope).is_err());
     }
-    assert!(key.open(&identity, &envelope[..8]).is_err());
+    assert!(key.open(identity.aad(), &envelope[..8]).is_err());
     assert!(Key::from_encoded(&URL_SAFE_NO_PAD.encode([19; 31])).is_err());
 }
 
@@ -117,13 +118,15 @@ async fn provider_errors_redirects_oversized_bodies_and_key_reflection_are_rejec
         model: FIXTURE_MODEL,
         facts: &facts,
     };
-    let envelope = key.seal(&identity, FIXTURE_KEY).unwrap();
+    let envelope = key.seal(identity.aad(), FIXTURE_KEY).unwrap();
     let job = Claim {
         id: identity.id,
         user_id: identity.user_id,
-        finding_id: identity.finding_id,
+        finding_id: Some(identity.finding_id),
+        stack_id: None,
+        review_item_id: None,
         model: FIXTURE_MODEL.into(),
-        facts: Json(facts),
+        facts: Json(serde_json::to_value(facts).unwrap()),
         key_envelope: envelope,
     };
     let client = http_builder().no_proxy().build().unwrap();
@@ -171,6 +174,189 @@ async fn read_for(web: &PgPool, user: Uuid, finding: Uuid) -> sqlx::Result<Optio
     Ok(explanation)
 }
 
+fn stack_facts() -> StackFacts {
+    StackFacts {
+        total: 6,
+        findings: 0,
+        end_of_life: 0,
+        updates: 1,
+        partly_checked: 2,
+        unmatched: 1,
+        no_advisory_feed: 3,
+        unchecked: 0,
+    }
+}
+
+#[test]
+fn stack_counts_are_bounded_and_cryptographically_bound() {
+    let key = job_key();
+    let (id, user, stack) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let facts = stack_facts();
+    assert!(facts.valid());
+    let envelope = key
+        .seal(facts.aad(id, user, stack, FIXTURE_MODEL), FIXTURE_KEY)
+        .unwrap();
+    let changed = StackFacts {
+        unchecked: 1,
+        ..stack_facts()
+    };
+    assert!(
+        key.open(changed.aad(id, user, stack, FIXTURE_MODEL), &envelope)
+            .is_err()
+    );
+    assert!(
+        key.open(
+            facts.aad(id, user, Uuid::new_v4(), FIXTURE_MODEL),
+            &envelope
+        )
+        .is_err()
+    );
+    let invalid = StackFacts {
+        total: 2,
+        ..stack_facts()
+    };
+    assert!(!invalid.valid());
+    let mut malformed = serde_json::to_value(facts).unwrap();
+    malformed["hostname"] = json!("private.example.test");
+    assert!(serde_json::from_value::<StackFacts>(malformed).is_err());
+}
+
+async fn queue_stack_for(
+    web: &PgPool,
+    user: Uuid,
+    stack: Uuid,
+    key: &Key,
+) -> sqlx::Result<EnqueueOutcome> {
+    let mut tx = WebTransaction::begin(web, UserId(user)).await?;
+    let outcome = enqueue_stack(
+        tx.connection(),
+        key,
+        user,
+        stack,
+        FIXTURE_KEY,
+        FIXTURE_MODEL,
+        &stack_facts(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+async fn read_stack_for(
+    web: &PgPool,
+    user: Uuid,
+    stack: Uuid,
+) -> sqlx::Result<Option<Explanation>> {
+    let mut tx = WebTransaction::begin(web, UserId(user)).await?;
+    let explanation = latest_stack(tx.connection(), stack).await?;
+    tx.commit().await?;
+    Ok(explanation)
+}
+
+fn match_facts() -> MatchReviewFacts {
+    MatchReviewFacts {
+        name: "Fixture".into(),
+        reported_version: "1.0".into(),
+        candidates: vec![
+            MatchCandidate {
+                catalog_id: "example".into(),
+                name: "Example".into(),
+                version: "1.0".into(),
+            },
+            MatchCandidate {
+                catalog_id: "other".into(),
+                name: "Other".into(),
+                version: "2.0".into(),
+            },
+        ],
+    }
+}
+
+#[tokio::test]
+async fn match_review_requires_a_bounded_json_choice_and_uses_only_catalog_values() {
+    let facts = match_facts();
+    for output in [
+        r#"{}"#,
+        r#"{"candidate":"1"}"#,
+        r#"{"candidate":0}"#,
+        r#"{"candidate":3}"#,
+        r#"{"candidate":1,"version":"4.00"}"#,
+        r#"{"candidate":1.0}"#,
+    ] {
+        assert!(facts.result(output).is_err(), "{output}");
+    }
+    assert!(
+        facts
+            .result(r#"{"candidate":null}"#)
+            .unwrap()
+            .contains("did not suggest a match")
+    );
+
+    let key = job_key();
+    let context = facts.checked_json().unwrap();
+    let (id, user_id, item) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let aad = MatchReviewFacts::aad(id, user_id, item, MATCH_REVIEW_MODEL, &context);
+    let job = Claim {
+        id,
+        user_id,
+        finding_id: None,
+        stack_id: None,
+        review_item_id: Some(item),
+        model: MATCH_REVIEW_MODEL.into(),
+        facts: Json(serde_json::to_value(facts).unwrap()),
+        key_envelope: key.seal(aad, FIXTURE_KEY).unwrap(),
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/match", listener.local_addr().unwrap());
+    let mock = Router::new().route(
+        "/match",
+        post(move |body: Bytes| {
+            let context = context.clone();
+            async move {
+                let payload: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(payload["model"], MATCH_REVIEW_MODEL);
+                assert_eq!(payload["response_format"], json!({"type": "json_object"}));
+                assert_eq!(payload["max_tokens"], 200);
+                assert!(payload.get("tools").is_none());
+                assert_eq!(payload["messages"][1]["content"], context);
+                json!({"choices": [{"finish_reason": "stop", "message": {
+                    "content": "{\"candidate\":1}"
+                }}]})
+                .to_string()
+            }
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+    let client = http_builder().no_proxy().build().unwrap();
+    let result = complete_job(&client, &endpoint, &key, &job).await.unwrap();
+    assert_eq!(
+        result,
+        "Suggested catalog match: example, version or release cycle 1.0. Review this suggestion before changing your inventory."
+    );
+    server.abort();
+}
+
+async fn queue_match_for(
+    web: &PgPool,
+    user: Uuid,
+    item: Uuid,
+    key: &Key,
+) -> sqlx::Result<EnqueueOutcome> {
+    let mut tx = WebTransaction::begin(web, UserId(user)).await?;
+    let outcome = enqueue_match_review(
+        tx.connection(),
+        key,
+        user,
+        item,
+        FIXTURE_KEY,
+        MATCH_REVIEW_MODEL,
+        &match_facts(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
 #[sqlx::test(migrations = false)]
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn queue_erases_claimed_and_expired_keys_and_enforces_member_access(
@@ -212,6 +398,12 @@ async fn queue_erases_claimed_and_expired_keys_and_enforces_member_access(
         .fetch_all(&admin)
         .await?;
     let (owner, stranger, viewer) = (users[0], users[1], users[2]);
+    let stack: Uuid = query_scalar("SELECT id FROM app.stack")
+        .fetch_one(&admin)
+        .await?;
+    let item: Uuid = query_scalar("SELECT id FROM app.stack_item")
+        .fetch_one(&admin)
+        .await?;
     let findings: Vec<Uuid> = query_scalar("SELECT id FROM app.finding ORDER BY subject_key")
         .fetch_all(&admin)
         .await?;
@@ -250,10 +442,10 @@ async fn queue_erases_claimed_and_expired_keys_and_enforces_member_access(
     assert!(claim(&web).await.is_err());
 
     let job = claim(&worker).await?.expect("authorized job");
-    assert_eq!(job.finding_id, first);
+    assert_eq!(job.finding_id, Some(first));
     assert_eq!(job.user_id, viewer);
     assert_eq!(job.model, FIXTURE_MODEL);
-    assert_eq!(job.facts.advisory, "CVE-2026-1234");
+    assert_eq!(job.facts.0["advisory"], "CVE-2026-1234");
     assert!(claim(&worker).await?.is_none());
     let erased: bool = query_scalar("SELECT key_envelope IS NULL AND facts IS NULL AND status='running' FROM ops.finding_explanation WHERE id=$1")
         .bind(job.id).fetch_one(&admin).await?;
@@ -311,5 +503,126 @@ async fn queue_erases_claimed_and_expired_keys_and_enforces_member_access(
     expire(&worker).await?;
     assert!(query_scalar::<_, bool>("SELECT bool_and(key_envelope IS NULL AND facts IS NULL AND status='expired') FROM ops.finding_explanation")
         .fetch_one(&admin).await?);
+
+    assert_eq!(
+        queue_stack_for(&web, stranger, stack, &key).await?,
+        EnqueueOutcome::Forbidden
+    );
+    query("UPDATE ops.finding_explanation SET created_at=now() - interval '31 seconds'")
+        .execute(&admin)
+        .await?;
+    assert_eq!(
+        queue_stack_for(&web, viewer, stack, &key).await?,
+        EnqueueOutcome::Queued
+    );
+    assert_eq!(
+        queue_for(&web, viewer, first, &key).await?,
+        EnqueueOutcome::Busy
+    );
+    assert!(read_stack_for(&web, owner, stack).await?.is_none());
+    assert!(read_stack_for(&web, stranger, stack).await?.is_none());
+    assert!(
+        query_scalar::<_, Uuid>("SELECT id FROM ops.claim_finding_explanation()")
+            .fetch_optional(&worker)
+            .await?
+            .is_none()
+    );
+    assert_eq!(
+        read_stack_for(&web, viewer, stack).await?.unwrap().status,
+        "queued"
+    );
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let received = calls.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let endpoint = format!("http://{}/recommendation", listener.local_addr()?);
+    let mock = Router::new().route(
+        "/recommendation",
+        post(move |headers: header::HeaderMap, body: Bytes| async move {
+            assert_eq!(headers[header::AUTHORIZATION], format!("Bearer {FIXTURE_KEY}"));
+            let payload: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(payload["model"], FIXTURE_MODEL);
+            assert_eq!(payload["messages"][0]["content"], stack::SYSTEM_PROMPT);
+            let context: Value = serde_json::from_str(
+                payload["messages"][1]["content"].as_str().unwrap()
+            ).unwrap();
+            assert_eq!(context, serde_json::to_value(stack_facts()).unwrap());
+            received.fetch_add(1, Ordering::Relaxed);
+            json!({"choices": [{"finish_reason": "stop", "message": {
+                "content": "Confirm versions for the uncovered packages and review the repository update."
+            }}]}).to_string()
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+    assert!(process_fixture(&worker, &key, &endpoint).await?);
+    assert!(!process_fixture(&worker, &key, &endpoint).await?);
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    server.abort();
+    let recommendation = read_stack_for(&web, viewer, stack).await?.unwrap();
+    assert_eq!(recommendation.status, "succeeded");
+    assert_eq!(
+        recommendation.result.as_deref(),
+        Some("Confirm versions for the uncovered packages and review the repository update.")
+    );
+    assert!(query_scalar::<_, bool>("SELECT key_envelope IS NULL AND facts IS NULL FROM ops.finding_explanation WHERE stack_id=$1")
+        .bind(stack)
+        .fetch_one(&admin)
+        .await?);
+    query("UPDATE ops.finding_explanation SET created_at=now() - interval '31 seconds'")
+        .execute(&admin)
+        .await?;
+    assert_eq!(
+        queue_stack_for(&web, viewer, stack, &key).await?,
+        EnqueueOutcome::Queued
+    );
+    query("DELETE FROM app.team_member WHERE user_id=$1 AND role='viewer'")
+        .bind(viewer)
+        .execute(&admin)
+        .await?;
+    assert!(claim(&worker).await?.is_none());
+    assert!(read_stack_for(&web, viewer, stack).await?.is_none());
+    assert!(query_scalar::<_, bool>("SELECT key_envelope IS NULL AND facts IS NULL AND status='expired' FROM ops.finding_explanation WHERE stack_id=$1")
+        .bind(stack)
+        .fetch_one(&admin)
+        .await?);
+
+    assert_eq!(
+        queue_match_for(&web, stranger, item, &key).await?,
+        EnqueueOutcome::Forbidden
+    );
+    assert_eq!(
+        queue_match_for(&web, owner, item, &key).await?,
+        EnqueueOutcome::Queued
+    );
+    assert_eq!(
+        queue_stack_for(&web, owner, stack, &key).await?,
+        EnqueueOutcome::Busy
+    );
+    let mut tx = WebTransaction::begin(&web, UserId(owner)).await?;
+    assert_eq!(
+        latest_match_review(tx.connection(), item)
+            .await?
+            .unwrap()
+            .status,
+        "queued"
+    );
+    tx.commit().await?;
+
+    query("UPDATE app.stack_item SET version_spec='2.0' WHERE id=$1")
+        .bind(item)
+        .execute(&admin)
+        .await?;
+    let mut tx = WebTransaction::begin(&web, UserId(owner)).await?;
+    assert!(latest_match_review(tx.connection(), item).await?.is_none());
+    tx.commit().await?;
+    assert!(claim(&worker).await?.is_none());
+    assert!(query_scalar::<_, bool>("SELECT key_envelope IS NULL AND facts IS NULL AND status='expired' FROM ops.finding_explanation WHERE review_item_id=$1")
+        .bind(item)
+        .fetch_one(&admin)
+        .await?);
+    assert_eq!(
+        queue_match_for(&web, owner, item, &key).await?,
+        EnqueueOutcome::Forbidden
+    );
     Ok(())
 }
