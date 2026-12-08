@@ -45,15 +45,17 @@ pub(crate) fn app_with_login(
         login.oidc.clone(),
         deletion,
     );
-    let dashboard_routes = dashboard::routes(database.clone());
-    let finding_routes =
-        findings::routes(database.clone(), state.public_base_url.clone(), finding_ai);
-    let site_routes = sites::routes(database.clone(), state.public_base_url.clone());
-    let workspace_routes = workspace::routes(WorkspaceState::new(
-        database,
+    let dashboard_routes = dashboard::routes(database.clone(), finding_ai.is_some());
+    let finding_routes = findings::routes(
+        database.clone(),
         state.public_base_url.clone(),
-        state.clock.clone(),
-    ));
+        finding_ai.clone(),
+    );
+    let site_routes = sites::routes(database.clone(), state.public_base_url.clone());
+    let workspace_routes = workspace::routes(
+        WorkspaceState::new(database, state.public_base_url.clone(), state.clock.clone())
+            .with_recommendations(finding_ai),
+    );
     let auth_routes = Routes::new()
         .route(
             Access::Public,

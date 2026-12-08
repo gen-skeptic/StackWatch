@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="stack-list" aria-labelledby="match-heading">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ review.stack.id }}">{{ review.stack.name }}</a> / <span aria-current="page">Review match</span></nav>
+  <h1 class="page-title" id="match-heading">Review match</h1>
+  <dl class="kv">
+    <dt>Saved software</dt><dd>{{ review.observed.raw_name }}</dd>
+    <dt>Reported version</dt><dd><code>{{ review.observed.version_spec }}</code></dd>
+  </dl>
+  {% if let Some(message) = error %}<p class="notice notice-error" role="alert">{{ message }}</p>{% endif %}
+  {% if let Some(job) = latest %}
+    {% if pending() %}
+      <p class="notice" role="status">Your match review is queued or running.</p>
+      <div class="actions"><a class="button" href="/stack/{{ review.stack.id }}/items/{{ review.observed.id }}/match">Check status</a></div>
+    {% else if let Some(result) = job.result %}
+      <p class="notice" role="status">{{ result }}</p>
+      <p>Check the suggested identity and version on its catalog page before adding it to the stack.</p>
+    {% else if job.status == "expired" %}
+      <p class="notice" role="status">This request expired. Submit a new request to try again.</p>
+    {% else %}
+      <p class="notice notice-error" role="alert">{{ job.failure_message() }}</p>
+    {% endif %}
+  {% endif %}
+  {% if review.candidates.is_empty() %}
+    <p>StackWatch found no current lifecycle candidates for this entry. Check the vendor’s product name and release version.</p>
+  {% else %}
+    <h2>Catalog candidates</h2>
+    <ul>{% for candidate in review.candidates %}<li><a href="https://endoflife.date/{{ candidate.catalog_id }}" rel="noreferrer">{{ candidate.name }}</a> ({{ candidate.catalog_id }}) · release cycle {{ candidate.version }}</li>{% endfor %}</ul>
+    {% if let Some(snapshot) = snapshot %}{% if !pending() %}
+    <p>OpenRouter receives this item’s name, reported version, and the catalog names, identifiers and cycles shown above. The recommendation uses <code>{{ model }}</code> and may charge your key.</p>
+    <form class="form" method="post" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="snapshot" value="{{ snapshot }}">
+      <div class="field">
+        <label for="match-openrouter-key">OpenRouter API key</label>
+        <input id="match-openrouter-key" name="openrouter_key" type="password" maxlength="256" autocomplete="off" required>
+      </div>
+      <div class="actions"><button class="button button-primary" type="submit">Get a match suggestion</button></div>
+    </form>
+    {% endif %}{% endif %}
+  {% endif %}
+  <p><a href="/stack/{{ review.stack.id }}/catalog">Search software in the catalog</a></p>
+</section>
+{% endblock %}

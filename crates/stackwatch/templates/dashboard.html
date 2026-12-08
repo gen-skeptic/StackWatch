@@ -9,23 +9,71 @@
     <div class="actions"><a class="button button-primary" href="/stack/new">Create a stack</a></div>
   </div>
   {% else %}
-  <section class="panel" aria-labelledby="workspace-summary">
-    <h2 class="section-heading" id="workspace-summary">Workspace summary</h2>
-    <dl class="kv">
-      <dt><a href="/stack">Stacks</a></dt><dd class="mono">{{ stacks.len() }}</dd>
-      <dt>Saved software versions</dt><dd class="mono">{{ software }}</dd>
-      <dt><a href="/findings">Active findings</a></dt><dd class="mono">{{ findings }}</dd>
-      <dt><a href="/sites">Sites</a></dt><dd class="mono">{{ sites }}</dd>
-    </dl>
+  <dl class="dashboard-metrics" aria-label="Workspace summary">
+    <div class="panel"><dt>Saved software versions</dt><dd>{{ software }}</dd></div>
+    <div class="panel"><dt><a href="/findings">Active findings</a></dt><dd>{{ findings }}</dd></div>
+    <div class="panel"><dt><a href="/sites">Sites</a></dt><dd>{{ sites }}</dd></div>
+    <div class="panel">
+      <dt>Average release-cycle age</dt>
+      <dd>{% if let Some(days) = checks.average_age_days %}{{ days }} <span>days</span>{% else %}—{% endif %}</dd>
+      <dd class="hint">{{ checks.dated }} of {{ software }} saved versions have a published release-cycle date.</dd>
+    </div>
+  </dl>
+  <section class="stack-list" aria-labelledby="oldest-software">
+    <h2 id="oldest-software">Oldest known release cycles</h2>
+    {% if oldest.is_empty() %}
+    <p class="hint">Software will appear here when a check matches it to a published release-cycle date.</p>
+    {% else %}
+    <div class="table-wrap" role="region" aria-labelledby="oldest-software" tabindex="0">
+      <table class="table">
+        <thead><tr><th scope="col">Software</th><th scope="col">Saved version</th><th scope="col">Stack</th><th scope="col" aria-sort="ascending">Cycle release date</th><th scope="col">Age (days)</th></tr></thead>
+        <tbody>
+          {% for entry in oldest %}
+          <tr>
+            <th scope="row"><a href="/stack/{{ entry.stack_id }}#item-{{ entry.item_id }}">{{ entry.name }}</a></th>
+            <td class="mono">{{ entry.version }}</td>
+            <td>{{ entry.stack_name }}</td>
+            <td><time datetime="{{ entry.released_on }}">{{ entry.released_on }}</time></td>
+            <td class="mono">{{ entry.age_days }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </section>
+  <div class="dashboard-breakdowns">
+    <section class="panel" aria-labelledby="check-coverage">
+      <h2 id="check-coverage">Software check coverage</h2>
+      <dl class="kv">
+        <dt>Versions with a check result</dt><dd class="mono">{{ checks.checked }}</dd>
+        <dt>Partly checked</dt><dd class="mono">{{ checks.partial }}</dd>
+        <dt>Without a catalog match</dt><dd class="mono">{{ checks.unmatched }}</dd>
+      </dl>
+      <p class="hint">Coverage reflects the last recorded match for each saved version. <a href="/about-data">See data sources</a>.</p>
+    </section>
+    <section class="panel" aria-labelledby="software-categories">
+      <h2 id="software-categories">Software by type</h2>
+      {% if categories.is_empty() %}
+      <p class="hint">Add software to see the breakdown.</p>
+      {% else %}
+      <dl class="kv">
+        {% for category in categories %}
+        <dt>{{ category.category }}</dt><dd class="mono">{{ category.versions }}</dd>
+        {% endfor %}
+      </dl>
+      {% endif %}
+    </section>
+  </div>
   <div class="table-wrap" role="region" aria-labelledby="dashboard-stacks" tabindex="0">
     <table class="table">
       <caption id="dashboard-stacks">Your stacks</caption>
-      <thead><tr><th scope="col">Stack</th><th scope="col">Software versions</th><th scope="col">Active findings</th><th scope="col">Sites</th></tr></thead>
+      <thead><tr><th scope="col">Stack</th><th scope="col">Software versions</th><th scope="col">Active findings</th><th scope="col">Sites</th>{% if recommendations_enabled %}<th scope="col">Actions</th>{% endif %}</tr></thead>
       <tbody>
         {% for stack in stacks %}
         <tr><th scope="row"><a href="/stack/{{ stack.id }}">{{ stack.name }}</a></th>
           <td class="mono">{{ stack.software }}</td><td class="mono">{{ stack.findings }}</td><td class="mono">{{ stack.sites }}</td>
+          {% if recommendations_enabled %}<td>{% if stack.software > 0 %}<a href="/stack/{{ stack.id }}/recommendations">Get recommendations</a>{% endif %}</td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>

@@ -5,7 +5,11 @@
   <h1 id="preview-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Preview import</h1>
   <p class="lead">{{ title }} · {{ plan.added.len() }} added, {{ plan.updated_count() }} updated, {{ plan.removed_count() }} removed, {{ plan.unchanged }} unchanged.</p>
   {% if warnings > 0 %}
+    {% if sbom %}
+    <p class="notice notice-info">{{ warnings }} SBOM {% if warnings == 1 %}entry was{% else %}entries were{% endif %} skipped. Check for an exact package URL from a supported ecosystem.</p>
+    {% else %}
     <p class="notice notice-info">{{ warnings }} entries or resources were skipped. Check the preview before saving.</p>
+    {% endif %}
   {% endif %}
   {% if ranges > 0 %}
     <p class="notice notice-info">{{ ranges }} entries use version ranges. Import a lockfile to check their installed versions.</p>

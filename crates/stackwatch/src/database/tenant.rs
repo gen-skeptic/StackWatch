@@ -1,5 +1,7 @@
 //! Tenant queries on the web role's request pool.
 
+use std::cmp::Ordering;
+
 use sqlx::{PgPool, Postgres, Transaction, query, query_as};
 use uuid::Uuid;
 
@@ -32,6 +34,13 @@ pub struct StackItem {
     pub checked_on: Option<String>,
     pub finding_id: Option<Uuid>,
     pub needs_lockfile: bool,
+    pub(crate) is_product: bool,
+    arch_repository_version: Option<String>,
+}
+
+pub(crate) struct ArchReference<'a> {
+    pub(crate) version: &'a str,
+    pub(crate) newer: bool,
 }
 
 impl StackItem {
@@ -49,6 +58,20 @@ impl StackItem {
             "not_matched" => "No catalog match",
             _ => "Not checked yet",
         }
+    }
+
+    pub(crate) fn arch_reference(&self) -> Option<ArchReference<'_>> {
+        let version = self.arch_repository_version.as_deref()?;
+        let ordering = crate::arch_updates::compare(&self.version_spec, version)?;
+        Some(ArchReference {
+            version,
+            newer: ordering == Ordering::Less,
+        })
+    }
+
+    pub(crate) fn arch_update_available(&self) -> bool {
+        self.arch_reference()
+            .is_some_and(|reference| reference.newer)
     }
 }
 
@@ -156,6 +179,13 @@ impl WebTransaction {
                  SELECT source FROM catalog.source_state
                   WHERE status = 'ready' AND last_success_at > pg_catalog.now() -
                         CASE source WHEN 'eol' THEN interval '24 hours' ELSE interval '3 hours' END
+             ), arch_sources AS (
+                 SELECT DISTINCT link.source_key
+                   FROM app.stack_item AS os
+                   JOIN app.stack_item_source AS link ON link.item_id = os.id
+                  WHERE os.stack_id = $1 AND os.removed_at IS NULL AND os.kind = 'product'
+                    AND os.scope = 'os' AND pg_catalog.lower(os.raw_name) = 'arch linux'
+                    AND link.source_key LIKE 'device:%'
              )
              SELECT item.id, item.raw_name, item.version_spec,
                     CASE WHEN issue.id IS NOT NULL THEN issue.label
@@ -172,13 +202,23 @@ impl WebTransaction {
                          ELSE checked.status END AS monitoring_status,
                     pg_catalog.to_char(checked.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS checked_on,
                     issue.id AS finding_id,
-                    (item.kind = 'package' AND item.resolution = 'range') AS needs_lockfile
+                    (item.kind = 'package' AND item.resolution = 'range') AS needs_lockfile,
+                    item.kind = 'product' AS is_product,
+                    arch.version AS arch_repository_version
                FROM app.stack_item AS item
                LEFT JOIN app.item_check AS checked ON checked.stack_item_id = item.id AND
                     checked.version = COALESCE(item.version_resolved, item.version_spec)
                LEFT JOIN fresh_source AS main ON main.source = CASE item.kind WHEN 'product' THEN 'eol'
                     ELSE CASE item.ecosystem WHEN 'crates.io' THEN 'osv-crates' ELSE 'osv-' || item.ecosystem END END
                LEFT JOIN fresh_source AS kev ON kev.source = 'kev'
+               LEFT JOIN catalog.arch_repository_current AS arch ON arch.name = item.package_key
+                    AND item.kind = 'package' AND item.ecosystem = 'pacman'
+                    AND item.scope IN ('installed', 'x86_64', 'any')
+                    AND EXISTS (
+                        SELECT 1 FROM app.stack_item_source AS link
+                        JOIN arch_sources USING (source_key)
+                        WHERE link.item_id = item.id
+                    )
                LEFT JOIN LATERAL (
                    SELECT finding.id, CASE WHEN finding.kind = 'eol' THEN CASE
                              WHEN finding.evidence->>'status' = 'eol_reached' OR
@@ -258,7 +298,8 @@ impl WebTransaction {
             "INSERT INTO app.stack_item (stack_id, raw_name, item_key, version_spec)
              VALUES ($1, $2, $3, $4)
              RETURNING id, raw_name, version_spec, 'pending'::text AS monitoring_status,
-                       NULL::text AS checked_on, NULL::uuid AS finding_id, false AS needs_lockfile",
+                       NULL::text AS checked_on, NULL::uuid AS finding_id, false AS needs_lockfile,
+                       kind='product' AS is_product, NULL::text AS arch_repository_version",
         )
         .bind(stack_id)
         .bind(raw_name)

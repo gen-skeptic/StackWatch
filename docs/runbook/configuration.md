@@ -43,6 +43,10 @@ To enable **Explain finding**, apply the finding explanation migration and give 
 
 Each member enters an OpenRouter API key and a model ID on a finding. StackWatch sends the advisory identifier or public release cycle, finding category, public data source and the published title when available. The Worker clears the encrypted key from the live queue on claim and makes a single attempt. OpenRouter charges, if any, go to the member's account. Members can check status on the finding page and verify recommendations against the linked source.
 
+The same key configuration enables stack recommendations and match review. A stack recommendation sends aggregate check counts. Match review sends the selected software's reported name and version plus locally identified catalog candidates. The preview must still match the data when submitted. The Worker asks Ministral 3B to select a candidate or return no match, caps the completion at 200 tokens, and leaves the saved observation intact. The shared job queue limits a member to one active request across all three actions.
+
+Set `STACKWATCH_ARCH_REPOSITORY_ENABLED=true` on Worker and allow HTTPS to `geo.mirror.pkgbuild.com` through its scoped proxy to enable Arch repository version comparisons. The Worker downloads bulk public metadata for the official x86-64 core, extra and multilib repositories. The app shows newer repository versions for matching names from Arch device imports. These comparisons use public repository versions and leave package advisory coverage separate.
+
 Scrape each role's internal `/metrics` endpoint. Worker metrics cover source freshness and availability, match-queue age and depth, SMTP send failures, and the most recent orphan-check outcome. The Web and Agents roles report OIDC discovery failures. Configure routing, the external heartbeat and uptime checks, and the backup and restore rehearsal in GitOps before production rollout.
 
 ## >_ Deletion and orphan checks

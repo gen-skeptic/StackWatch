@@ -63,6 +63,17 @@ impl Ecosystem {
     }
 }
 
+/// Match an exact imported identity to the package keys and versions the worker evaluates.
+pub(crate) fn checked_package_identity(
+    ecosystem: &str,
+    name: &str,
+    version: &str,
+) -> Option<String> {
+    let ecosystem = Ecosystem::from_key(ecosystem)?;
+    evaluate::Version::parse(ecosystem, version)?;
+    feeds::normalize_package(ecosystem, name)
+}
+
 /// Invalid vendor data and transport errors never advance the last-good state.
 #[derive(Debug)]
 enum Error {
@@ -146,8 +157,11 @@ async fn metric_snapshot(pool: &PgPool) -> sqlx::Result<String> {
         "SELECT source, coalesce(extract(epoch FROM last_success_at)::bigint, 0), status='ready'
            FROM catalog.source_state
           WHERE source IN ('osv-npm','osv-pypi','osv-go','osv-crates','eol','kev')
+             OR ($1 AND source = $2)
           ORDER BY source",
     )
+    .bind(crate::arch_updates::enabled())
+    .bind(crate::arch_updates::SOURCE)
     .fetch_all(pool)
     .await?;
     let (queued, oldest): (i64, i64) = sqlx::query_as(

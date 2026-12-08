@@ -8,11 +8,18 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{Client, StatusCode, header};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection, PgPool, query, query_as, query_scalar, types::Json};
 use uuid::Uuid;
 use zeroize::Zeroizing;
+
+mod match_review;
+mod stack;
+pub(crate) use match_review::{
+    MATCH_REVIEW_MODEL, MatchCandidate, MatchReviewFacts, enqueue_match_review, latest_match_review,
+};
+pub(crate) use stack::{StackFacts, enqueue_stack, latest_stack};
 
 const ENDPOINT: &str = "https://openrouter.ai/api/v1/chat/completions";
 const KEY_ENV: &str = "STACKWATCH_AI_JOB_KEY";
@@ -59,17 +66,13 @@ impl Key {
         Ok(Self(Arc::new(key)))
     }
 
-    fn seal(
-        &self,
-        identity: &RequestIdentity<'_>,
-        api_key: &str,
-    ) -> Result<Vec<u8>, InvalidJobKey> {
+    fn seal(&self, aad: Aad<[u8; 32]>, api_key: &str) -> Result<Vec<u8>, InvalidJobKey> {
         let mut ciphertext =
             Zeroizing::new(Vec::with_capacity(api_key.len() + AES_256_GCM.tag_len()));
         ciphertext.extend_from_slice(api_key.as_bytes());
         let nonce = self
             .0
-            .seal_in_place_append_tag(identity.aad(), &mut *ciphertext)
+            .seal_in_place_append_tag(aad, &mut *ciphertext)
             .map_err(|_| InvalidJobKey)?;
         let mut envelope = nonce.as_ref().to_vec();
         envelope.extend_from_slice(&ciphertext);
@@ -78,7 +81,7 @@ impl Key {
 
     fn open(
         &self,
-        identity: &RequestIdentity<'_>,
+        aad: Aad<[u8; 32]>,
         envelope: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, InvalidJobKey> {
         let (nonce, ciphertext) = envelope.split_at_checked(NONCE_LEN).ok_or(InvalidJobKey)?;
@@ -86,7 +89,7 @@ impl Key {
         let mut key = Zeroizing::new(ciphertext.to_vec());
         let length = self
             .0
-            .open_in_place(nonce, identity.aad(), &mut key)
+            .open_in_place(nonce, aad, &mut key)
             .map_err(|_| InvalidJobKey)?
             .len();
         key.truncate(length);
@@ -186,6 +189,19 @@ pub(crate) enum EnqueueOutcome {
     Forbidden,
 }
 
+impl EnqueueOutcome {
+    fn from_queue_status(status: &str) -> Result<Self, sqlx::Error> {
+        match status {
+            "queued" => Ok(Self::Queued),
+            "busy" => Ok(Self::Busy),
+            "forbidden" => Ok(Self::Forbidden),
+            _ => Err(sqlx::Error::Protocol(
+                "unexpected OpenRouter queue status".into(),
+            )),
+        }
+    }
+}
+
 pub(crate) async fn enqueue(
     connection: &mut PgConnection,
     key: &Key,
@@ -214,7 +230,7 @@ pub(crate) async fn enqueue(
         facts,
     };
     let envelope = key
-        .seal(&identity, api_key)
+        .seal(identity.aad(), api_key)
         .map_err(|_| sqlx::Error::Protocol("could not protect finding explanation key".into()))?;
     let outcome: String = query_scalar("SELECT app.enqueue_finding_explanation($1,$2,$3,$4,$5)")
         .bind(identity.id)
@@ -224,14 +240,7 @@ pub(crate) async fn enqueue(
         .bind(envelope)
         .fetch_one(connection)
         .await?;
-    match outcome.as_str() {
-        "queued" => Ok(EnqueueOutcome::Queued),
-        "busy" => Ok(EnqueueOutcome::Busy),
-        "forbidden" => Ok(EnqueueOutcome::Forbidden),
-        _ => Err(sqlx::Error::Protocol(
-            "unexpected finding explanation queue status".into(),
-        )),
-    }
+    EnqueueOutcome::from_queue_status(&outcome)
 }
 
 #[derive(FromRow)]
@@ -253,7 +262,7 @@ impl Explanation {
             Some("model") => {
                 "OpenRouter could not use this model with the request settings. Check the model ID or choose a different model."
             }
-            _ => "OpenRouter did not return an explanation. Try again with your key when ready.",
+            _ => "OpenRouter did not return a result. Try again with your key when ready.",
         }
     }
 }
@@ -276,14 +285,16 @@ pub(crate) async fn latest(
 struct Claim {
     id: Uuid,
     user_id: Uuid,
-    finding_id: Uuid,
+    finding_id: Option<Uuid>,
+    stack_id: Option<Uuid>,
+    review_item_id: Option<Uuid>,
     model: String,
-    facts: Json<Facts>,
+    facts: Json<Value>,
     key_envelope: Vec<u8>,
 }
 
 async fn claim(pool: &PgPool) -> sqlx::Result<Option<Claim>> {
-    query_as("SELECT * FROM ops.claim_finding_explanation()")
+    query_as("SELECT * FROM ops.claim_openrouter_request(true)")
         .fetch_optional(pool)
         .await
 }
@@ -334,37 +345,84 @@ async fn complete_job(
     key: &Key,
     job: &Claim,
 ) -> Result<String, &'static str> {
-    if !job.facts.valid() || !valid_model(&job.model) {
+    if !valid_model(&job.model) {
         return Err("provider");
     }
-    let identity = RequestIdentity {
-        id: job.id,
-        user_id: job.user_id,
-        finding_id: job.finding_id,
-        model: &job.model,
-        facts: &job.facts,
+    let (aad, prompt, facts, review) = match (job.finding_id, job.stack_id, job.review_item_id) {
+        (Some(finding_id), None, None) => {
+            let facts = Facts::deserialize(&job.facts.0).map_err(|_| "provider")?;
+            if !facts.valid() {
+                return Err("provider");
+            }
+            let identity = RequestIdentity {
+                id: job.id,
+                user_id: job.user_id,
+                finding_id,
+                model: &job.model,
+                facts: &facts,
+            };
+            (
+                identity.aad(),
+                SYSTEM_PROMPT,
+                serde_json::to_string(&facts).map_err(|_| "provider")?,
+                None,
+            )
+        }
+        (None, Some(stack_id), None) => {
+            let facts = StackFacts::deserialize(&job.facts.0).map_err(|_| "provider")?;
+            if !facts.valid() {
+                return Err("provider");
+            }
+            (
+                facts.aad(job.id, job.user_id, stack_id, &job.model),
+                stack::SYSTEM_PROMPT,
+                serde_json::to_string(&facts).map_err(|_| "provider")?,
+                None,
+            )
+        }
+        (None, None, Some(item_id)) => {
+            let facts = MatchReviewFacts::deserialize(&job.facts.0).map_err(|_| "provider")?;
+            let context = facts.checked_json().ok_or("provider")?;
+            (
+                MatchReviewFacts::aad(job.id, job.user_id, item_id, &job.model, &context),
+                match_review::SYSTEM_PROMPT,
+                context,
+                Some(facts),
+            )
+        }
+        _ => return Err("provider"),
     };
-    let plaintext = key
-        .open(&identity, &job.key_envelope)
-        .map_err(|_| "provider")?;
+    let plaintext = key.open(aad, &job.key_envelope).map_err(|_| "provider")?;
     let api_key = std::str::from_utf8(&plaintext).map_err(|_| "provider")?;
     let auth = Zeroizing::new(format!("Bearer {api_key}"));
     let mut authorization = header::HeaderValue::from_str(auth.as_str()).map_err(|_| "provider")?;
     authorization.set_sensitive(true);
-    let facts = serde_json::to_string(&job.facts.0).map_err(|_| "provider")?;
-    let mut response = client.post(endpoint)
+    // The selected operation controls the output format. Serialize only its
+    // typed context, never the database JSON directly.
+    let mut payload = json!({
+        "model": job.model,
+        "stream": false,
+        "provider": {"data_collection": "deny", "allow_fallbacks": false, "require_parameters": true},
+        "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": facts}
+        ]
+    });
+    if review.is_some() {
+        payload["max_tokens"] = json!(200);
+        payload["response_format"] = json!({"type": "json_object"});
+    } else if job.stack_id.is_some() && job.model == MATCH_REVIEW_MODEL {
+        payload["max_tokens"] = json!(400);
+    } else {
+        payload["max_completion_tokens"] = json!(1000);
+    }
+    let mut response = client
+        .post(endpoint)
         .header(header::AUTHORIZATION, authorization)
-        .json(&json!({
-            "model": job.model,
-            "max_completion_tokens": 1000,
-            "stream": false,
-            "provider": {"data_collection": "deny", "allow_fallbacks": false, "require_parameters": true},
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": facts}
-            ]
-        }))
-        .send().await.map_err(|_| "provider")?;
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|_| "provider")?;
     match response.status() {
         StatusCode::OK => {}
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err("key"),
@@ -400,7 +458,10 @@ async fn complete_job(
     {
         return Err("provider");
     }
-    Ok(text.to_owned())
+    match review {
+        Some(review) => review.result(text),
+        None => Ok(text.to_owned()),
+    }
 }
 
 fn http_builder() -> reqwest::ClientBuilder {
@@ -421,7 +482,7 @@ async fn process_queue(pool: PgPool, key: Option<Key>) {
         .ok()
         .and_then(|builder| builder.build().ok())
     else {
-        tracing::warn!(target: crate::logging::TARGET, "finding explanation HTTP client could not start");
+        tracing::warn!(target: crate::logging::TARGET, "OpenRouter HTTP client could not start");
         return;
     };
     let mut ticks = tokio::time::interval(Duration::from_secs(2));
@@ -429,7 +490,7 @@ async fn process_queue(pool: PgPool, key: Option<Key>) {
     loop {
         ticks.tick().await;
         if process_one(&pool, &key, &client, ENDPOINT).await.is_err() {
-            tracing::warn!(target: crate::logging::TARGET, "finding explanation queue operation failed");
+            tracing::warn!(target: crate::logging::TARGET, "OpenRouter queue operation failed");
         }
     }
 }
@@ -440,7 +501,7 @@ async fn sweep(pool: PgPool) {
     loop {
         ticks.tick().await;
         if expire(&pool).await.is_err() {
-            tracing::warn!(target: crate::logging::TARGET, "finding explanation expiration sweep failed");
+            tracing::warn!(target: crate::logging::TARGET, "OpenRouter request expiration sweep failed");
         }
     }
 }

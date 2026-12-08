@@ -292,6 +292,7 @@ pub async fn run(
                 .map_err(|_| io::Error::other("Invalid STACKWATCH_AI_JOB_KEY"))?;
             let database = crate::database::worker_pool(c.common.database_url);
             background.spawn(worker::run(database.clone()));
+            background.spawn(crate::arch_updates::run(database.clone()));
             if let Some(mailer) = c.mailer {
                 background.spawn(crate::mail::run(database.clone(), mailer));
             }

@@ -213,6 +213,7 @@ struct ImportReview {
     title: String,
     plan: ImportPlan,
     warnings: usize,
+    sbom: bool,
     ranges: usize,
     csrf: String,
     confirmation: String,
@@ -246,6 +247,7 @@ async fn import_preview(
         "compose" => ImportKind::Compose,
         "kubernetes" => ImportKind::Kubernetes,
         "device" => ImportKind::Device,
+        "sbom" => ImportKind::Sbom,
         _ => {
             return Ok(form.with_error(status, "Choose the format of the file you want to import."));
         }
@@ -275,6 +277,7 @@ async fn import_preview(
                 ImportKind::Compose => "Choose a Docker Compose .yaml or .yml file.",
                 ImportKind::Kubernetes => "Choose a Kubernetes .yaml, .yml, or .json file.",
                 ImportKind::Device => "Choose a device inventory .json file.",
+                ImportKind::Sbom => "Choose a CycloneDX or SPDX SBOM .json file.",
             };
             return Ok(form.with_error(status, message));
         }
@@ -338,6 +341,7 @@ async fn import_preview(
         stack: stack.stack,
         title: label.into(),
         warnings: input.warnings,
+        sbom: matches!(kind, ImportKind::Sbom),
         ranges: input
             .items
             .iter()
