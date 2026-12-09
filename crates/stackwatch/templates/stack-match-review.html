@@ -2,7 +2,7 @@
 {% block main %}
 <section class="stack-list" aria-labelledby="match-heading">
   <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ review.stack.id }}">{{ review.stack.name }}</a> / <span aria-current="page">Review match</span></nav>
-  <h1 class="page-title" id="match-heading">Review match</h1>
+  <h1 class="page-title" id="match-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Review match</h1>
   <dl class="kv">
     <dt>Saved software</dt><dd>{{ review.observed.raw_name }}</dd>
     <dt>Reported version</dt><dd><code>{{ review.observed.version_spec }}</code></dd>
@@ -24,7 +24,7 @@
   {% if review.candidates.is_empty() %}
     <p>StackWatch found no current lifecycle candidates for this entry. Check the vendor’s product name and release version.</p>
   {% else %}
-    <h2>Catalog candidates</h2>
+    <h2><span class="prompt" aria-hidden="true">&gt;_</span> Catalog candidates</h2>
     <ul>{% for candidate in review.candidates %}<li><a href="https://endoflife.date/{{ candidate.catalog_id }}" rel="noreferrer">{{ candidate.name }}</a> ({{ candidate.catalog_id }}) · release cycle {{ candidate.version }}</li>{% endfor %}</ul>
     {% if let Some(snapshot) = snapshot %}{% if !pending() %}
     <p>OpenRouter receives this item’s name, reported version, and the catalog names, identifiers and cycles shown above. The recommendation uses <code>{{ model }}</code> and may charge your key for up to 10,000 output tokens, including reasoning.</p>

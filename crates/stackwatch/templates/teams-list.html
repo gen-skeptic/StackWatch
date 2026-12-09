@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% block main %}
 <section class="stack-list">
-  <h1>Teams</h1>
-  <ul>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Teams</h1>
+  <ul class="ticks">
     {% for team in teams %}
     <li><a href="/teams/{{ team.id }}">{{ team.name }}</a> · {{ team.role }}</li>
     {% endfor %}
   </ul>
-  <h2>Create a shared team</h2>
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Create a shared team</h2>
   <form method="post" action="/teams">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="team-name">Team name</label>

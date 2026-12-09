@@ -17,7 +17,7 @@
   <pre id="agent-response" class="panel-cut"></pre>
   <ul id="agent-saved"></ul>
   {% if !proposals.is_empty() %}
-  <h2>Recent proposals</h2>
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Recent proposals</h2>
   <ul>{% for entry in proposals %}<li><a href="/agents/proposals/{{ entry.id }}">{{ entry.path }}</a></li>{% endfor %}</ul>
   {% endif %}
 </section>

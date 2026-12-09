@@ -18,7 +18,7 @@
   <p><a href="{{ scan.details_url }}" rel="noreferrer">View the HTTP Observatory report</a></p>
   {% endif %}
   {% if can_check %}
-  <h2>Verify DNS control</h2>
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Verify DNS control</h2>
   <ol>
     <li>Add the TXT record below at the DNS provider for <strong>{{ site.hostname }}</strong>.</li>
     <li>Copy the value exactly. If your provider appends the zone name to the record name, enter the relative name. In the <code>example.com</code> zone, use <code>_stackwatch-verify.www</code> for <code>www.example.com</code>.</li>

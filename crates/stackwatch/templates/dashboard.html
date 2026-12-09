@@ -3,24 +3,25 @@
 <section class="stack-list" aria-labelledby="dashboard-heading">
   <h1 class="page-title" id="dashboard-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Dashboard</h1>
   {% if stacks.is_empty() %}
-  <div class="panel-cut empty dot-grid">
+  <div class="panel-cut empty dot-grid accent-blue">
+    <span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></span>
     <h2>Get started with your first stack</h2>
     <p>Create a stack and add software or sites to see them here.</p>
     <div class="actions"><a class="button button-primary" href="/stack/new">Create a stack</a></div>
   </div>
   {% else %}
   <dl class="dashboard-metrics" aria-label="Workspace summary">
-    <div class="panel"><dt>Saved software versions</dt><dd>{{ software }}</dd></div>
-    <div class="panel"><dt><a href="/findings">Active findings</a></dt><dd>{{ findings }}</dd></div>
-    <div class="panel"><dt><a href="/sites">Sites</a></dt><dd>{{ sites }}</dd></div>
-    <div class="panel">
-      <dt>Average release-cycle age</dt>
-      <dd>{% if let Some(days) = checks.average_age_days %}{{ days }} <span>days</span>{% else %}—{% endif %}</dd>
+    <div class="metric accent-blue"><dt><span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></span>Saved software versions</dt><dd class="value">{{ software }}</dd></div>
+    <div class="metric {% if findings > 0 %}accent-danger{% else %}accent-mint{% endif %}"><dt><span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17h.01"/></svg></span><a href="/findings">Active findings</a></dt><dd class="value">{{ findings }}</dd></div>
+    <div class="metric accent-mint"><dt><span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><a href="/sites">Sites</a></dt><dd class="value">{{ sites }}</dd></div>
+    <div class="metric accent-lavender">
+      <dt><span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>Average release-cycle age</dt>
+      <dd class="value">{% if let Some(days) = checks.average_age_days %}{{ days }} <span>days</span>{% else %}—{% endif %}</dd>
       <dd class="hint">{{ checks.dated }} of {{ software }} saved versions have a published release-cycle date.</dd>
     </div>
   </dl>
   <section class="stack-list" aria-labelledby="oldest-software">
-    <h2 id="oldest-software">Oldest known release cycles</h2>
+    <div class="section-heading"><h2 id="oldest-software"><span class="prompt" aria-hidden="true">&gt;_</span> Oldest known release cycles</h2></div>
     {% if oldest.is_empty() %}
     <p class="hint">Software will appear here when a check matches it to a published release-cycle date.</p>
     {% else %}
@@ -44,22 +45,31 @@
   </section>
   <div class="dashboard-breakdowns">
     <section class="panel" aria-labelledby="check-coverage">
-      <h2 id="check-coverage">Software check coverage</h2>
-      <dl class="kv">
-        <dt>Versions with a check result</dt><dd class="mono">{{ checks.checked }}</dd>
-        <dt>Partly checked</dt><dd class="mono">{{ checks.partial }}</dd>
-        <dt>Without a catalog match</dt><dd class="mono">{{ checks.unmatched }}</dd>
+      <h2 id="check-coverage"><span class="prompt" aria-hidden="true">&gt;_</span> Software check coverage</h2>
+      {% let covered = checks.checked + checks.partial + checks.unmatched %}
+      {% if covered > 0 %}
+      <svg class="meter" viewBox="0 0 {{ covered }} 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <rect class="fill-mint" x="0" y="0" width="{{ checks.checked }}" height="1"/>
+        <rect class="fill-caution" x="{{ checks.checked }}" y="0" width="{{ checks.partial }}" height="1"/>
+        <rect class="fill-quiet" x="{{ checks.checked + checks.partial }}" y="0" width="{{ checks.unmatched }}" height="1"/>
+      </svg>
+      {% endif %}
+      <dl class="kv kv-wide">
+        <dt><span class="swatch accent-mint" aria-hidden="true"></span>Versions with a check result</dt><dd class="mono">{{ checks.checked }}</dd>
+        <dt><span class="swatch accent-caution" aria-hidden="true"></span>Partly checked</dt><dd class="mono">{{ checks.partial }}</dd>
+        <dt><span class="swatch accent-quiet" aria-hidden="true"></span>Without a catalog match</dt><dd class="mono">{{ checks.unmatched }}</dd>
       </dl>
       <p class="hint">Coverage reflects the last recorded match for each saved version. <a href="/about-data">See data sources</a>.</p>
     </section>
     <section class="panel" aria-labelledby="software-categories">
-      <h2 id="software-categories">Software by type</h2>
-      {% if categories.is_empty() %}
+      <h2 id="software-categories"><span class="prompt" aria-hidden="true">&gt;_</span> Software by type</h2>
+      {% if categories.is_empty() || software == 0 %}
       <p class="hint">Add software to see the breakdown.</p>
       {% else %}
-      <dl class="kv">
+      <dl class="meter-bars">
         {% for category in categories %}
-        <dt>{{ category.category }}</dt><dd class="mono">{{ category.versions }}</dd>
+        <div><dt>{{ category.category }}</dt>
+        <dd><svg class="meter" viewBox="0 0 {{ software }} 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="fill-lavender" x="0" y="0" width="{{ category.versions }}" height="1"/></svg><span class="mono">{{ category.versions }}</span></dd></div>
         {% endfor %}
       </dl>
       {% endif %}

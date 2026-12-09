@@ -11,7 +11,7 @@
     <div class="actions"><button class="button button-primary" type="submit">Search</button></div>
   </form>
   {% if !term.is_empty() %}
-    <h2>Results</h2>
+    <h2><span class="prompt" aria-hidden="true">&gt;_</span> Results</h2>
     {% if choices.is_empty() %}
       <p role="status">No catalog matches. You can add the software by name.</p>
     {% else %}
