@@ -20,7 +20,7 @@
   {% if facts.total == 0 %}
   <p>Add software to this stack before requesting recommendations.</p>
   {% else if !pending() %}
-  <p>StackWatch sends OpenRouter counts from your latest stack check. OpenRouter may charge your account. Enter your own key for each request.</p>
+  <p>StackWatch sends OpenRouter counts from your latest stack check. OpenRouter may charge your account for up to 10,000 output tokens, including reasoning. Enter your own key for each request.</p>
   <dl class="kv">
     <dt>Saved versions</dt><dd>{{ facts.total }}</dd>
     <dt>Security findings</dt><dd>{{ facts.findings }}</dd>
