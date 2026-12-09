@@ -52,8 +52,9 @@
       </div>
       <div class="field">
         <label for="explanation-model">OpenRouter model ID</label>
-        <input id="explanation-model" name="model" type="text" maxlength="128" placeholder="provider/model" spellcheck="false" autocapitalize="none" required>
+        <input id="explanation-model" name="model" type="text" maxlength="128" value="mistralai/ministral-3b-2512" spellcheck="false" autocapitalize="none" required>
       </div>
+      <p class="hint">The request allows up to 10,000 output tokens, including any model reasoning. A small model such as Ministral 3B can give a faster answer. Requests can take up to four minutes.</p>
       <p><a href="https://openrouter.ai/keys" rel="noreferrer">OpenRouter API keys</a> · <a href="https://openrouter.ai/models" rel="noreferrer">OpenRouter model IDs</a></p>
       <div class="actions"><button class="button button-primary" type="submit">Generate explanation</button></div>
     </form>

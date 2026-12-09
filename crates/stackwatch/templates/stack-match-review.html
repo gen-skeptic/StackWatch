@@ -27,7 +27,7 @@
     <h2>Catalog candidates</h2>
     <ul>{% for candidate in review.candidates %}<li><a href="https://endoflife.date/{{ candidate.catalog_id }}" rel="noreferrer">{{ candidate.name }}</a> ({{ candidate.catalog_id }}) · release cycle {{ candidate.version }}</li>{% endfor %}</ul>
     {% if let Some(snapshot) = snapshot %}{% if !pending() %}
-    <p>OpenRouter receives this item’s name, reported version, and the catalog names, identifiers and cycles shown above. The recommendation uses <code>{{ model }}</code> and may charge your key.</p>
+    <p>OpenRouter receives this item’s name, reported version, and the catalog names, identifiers and cycles shown above. The recommendation uses <code>{{ model }}</code> and may charge your key for up to 10,000 output tokens, including reasoning.</p>
     <form class="form" method="post" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="snapshot" value="{{ snapshot }}">

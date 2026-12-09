@@ -102,6 +102,22 @@ async fn provider_errors_redirects_oversized_bodies_and_key_reflection_are_rejec
         .route("/reachable", post(|| async {
                 json!({"choices": [{"finish_reason": "stop", "message": {"content": "Second request succeeded"}}]}).to_string()
         }))
+        .route("/limited", post(|| async {
+            json!({"choices":[{"finish_reason":"length","message":{"content":"Review the vendor guidance."}}]}).to_string()
+        }))
+        .route("/reasoning-only", post(|| async {
+            json!({"choices":[{"finish_reason":"length","message":{"content":null,"reasoning":"private thinking"}}]}).to_string()
+        }))
+        .route("/slow", post(|| async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            "late"
+        }))
+        .route("/budget", post(|body: Bytes| async move {
+            let payload: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(payload["max_tokens"], 10_000);
+            assert!(payload.get("max_completion_tokens").is_none());
+            json!({"choices":[{"finish_reason":"stop","message":{"content":"x".repeat(40_000)}}]}).to_string()
+        }))
         .route("/balance", post(|| async { StatusCode::PAYMENT_REQUIRED }))
         .route("/rate", post(|| async { StatusCode::TOO_MANY_REQUESTS }))
         .route("/oversized", post(|| async { "b".repeat(RESPONSE_LIMIT + 1) }))
@@ -136,6 +152,7 @@ async fn provider_errors_redirects_oversized_bodies_and_key_reflection_are_rejec
         ("rate", "rate"),
         ("oversized", "provider"),
         ("reflected-key", "provider"),
+        ("reasoning-only", "output_limit"),
     ] {
         let endpoint = format!("http://{address}/{path}");
         assert_eq!(
@@ -143,6 +160,30 @@ async fn provider_errors_redirects_oversized_bodies_and_key_reflection_are_rejec
             Err(error)
         );
     }
+    let expanded = complete_job(&client, &format!("http://{address}/budget"), &key, &job)
+        .await
+        .unwrap();
+    assert_eq!(expanded.len(), 40_000);
+    let partial = complete_job(&client, &format!("http://{address}/limited"), &key, &job)
+        .await
+        .unwrap();
+    assert!(partial.starts_with("Incomplete response"));
+    assert!(partial.ends_with("Review the vendor guidance."));
+    let timeout_client = http_builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(20))
+        .build()
+        .unwrap();
+    assert_eq!(
+        complete_job(
+            &timeout_client,
+            &format!("http://{address}/slow"),
+            &key,
+            &job
+        )
+        .await,
+        Err("timeout")
+    );
     server.abort();
 }
 
@@ -308,7 +349,9 @@ async fn match_review_requires_a_bounded_json_choice_and_uses_only_catalog_value
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/match", listener.local_addr().unwrap());
-    let mock = Router::new().route(
+    let mock = Router::new().route("/match-limited", post(|| async {
+        json!({"choices":[{"finish_reason":"length","message":{"content":"{\"candidate\":1}"}}]}).to_string()
+    })).route(
         "/match",
         post(move |body: Bytes| {
             let context = context.clone();
@@ -316,7 +359,7 @@ async fn match_review_requires_a_bounded_json_choice_and_uses_only_catalog_value
                 let payload: Value = serde_json::from_slice(&body).unwrap();
                 assert_eq!(payload["model"], MATCH_REVIEW_MODEL);
                 assert_eq!(payload["response_format"], json!({"type": "json_object"}));
-                assert_eq!(payload["max_tokens"], 200);
+                assert_eq!(payload["max_tokens"], 10_000);
                 assert!(payload.get("tools").is_none());
                 assert_eq!(payload["messages"][1]["content"], context);
                 json!({"choices": [{"finish_reason": "stop", "message": {
@@ -328,6 +371,16 @@ async fn match_review_requires_a_bounded_json_choice_and_uses_only_catalog_value
     );
     let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
     let client = http_builder().no_proxy().build().unwrap();
+    assert_eq!(
+        complete_job(
+            &client,
+            &endpoint.replace("/match", "/match-limited"),
+            &key,
+            &job
+        )
+        .await,
+        Err("output_limit")
+    );
     let result = complete_job(&client, &endpoint, &key, &job).await.unwrap();
     assert_eq!(
         result,
@@ -442,6 +495,8 @@ async fn queue_erases_claimed_and_expired_keys_and_enforces_member_access(
     assert!(claim(&web).await.is_err());
 
     let job = claim(&worker).await?.expect("authorized job");
+    assert!(query_scalar::<_, bool>("SELECT expires_at > now() + interval '240 seconds' FROM ops.finding_explanation WHERE id=$1")
+        .bind(job.id).fetch_one(&admin).await?);
     assert_eq!(job.finding_id, Some(first));
     assert_eq!(job.user_id, viewer);
     assert_eq!(job.model, FIXTURE_MODEL);
@@ -450,6 +505,65 @@ async fn queue_erases_claimed_and_expired_keys_and_enforces_member_access(
     let erased: bool = query_scalar("SELECT key_envelope IS NULL AND facts IS NULL AND status='running' FROM ops.finding_explanation WHERE id=$1")
         .bind(job.id).fetch_one(&admin).await?;
     assert!(erased);
+    for code in ["output_limit", "timeout"] {
+        query("SELECT ops.finish_finding_explanation($1, NULL, $2)")
+            .bind(job.id)
+            .bind(code)
+            .execute(&worker)
+            .await?;
+        let failed = read_for(&web, viewer, first).await?.unwrap();
+        assert_eq!(failed.status, "failed");
+        assert_eq!(failed.failure.as_deref(), Some(code));
+        assert!(!failed.failure_message().contains("did not return a result"));
+        let mut rollback = admin.begin().await?;
+        raw_sql(include_str!(
+            "../../../../migrations/24_openrouter_failures.down.sql"
+        ))
+        .execute(&mut *rollback)
+        .await?;
+        let stored: String =
+            query_scalar("SELECT failure FROM ops.finding_explanation WHERE id=$1")
+                .bind(job.id)
+                .fetch_one(&mut *rollback)
+                .await?;
+        assert_eq!(stored, "provider");
+        rollback.rollback().await?;
+        query("UPDATE ops.finding_explanation SET status='running', failure=NULL WHERE id=$1")
+            .bind(job.id)
+            .execute(&admin)
+            .await?;
+    }
+    query("SELECT ops.finish_finding_explanation($1, $2, NULL)")
+        .bind(job.id)
+        .bind("x".repeat(8000))
+        .execute(&worker)
+        .await?;
+    assert_eq!(
+        read_for(&web, viewer, first)
+            .await?
+            .unwrap()
+            .result
+            .unwrap()
+            .len(),
+        8000
+    );
+    let mut rollback = admin.begin().await?;
+    raw_sql(include_str!(
+        "../../../../migrations/24_openrouter_failures.down.sql"
+    ))
+    .execute(&mut *rollback)
+    .await?;
+    let downgraded: (String, Option<String>, Option<String>) =
+        query_as("SELECT status, result, failure FROM ops.finding_explanation WHERE id=$1")
+            .bind(job.id)
+            .fetch_one(&mut *rollback)
+            .await?;
+    assert_eq!(downgraded, ("failed".into(), None, Some("provider".into())));
+    rollback.rollback().await?;
+    query("UPDATE ops.finding_explanation SET status='running', result=NULL WHERE id=$1")
+        .bind(job.id)
+        .execute(&admin)
+        .await?;
     query("SELECT ops.finish_finding_explanation($1, 'Fixture explanation', NULL)")
         .bind(job.id)
         .execute(&worker)
