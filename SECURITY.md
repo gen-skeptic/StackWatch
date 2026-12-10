@@ -14,7 +14,7 @@ Use GitHub's private reporting: go to the repository's **Security** tab and sele
 - the steps to reproduce, or a proof of concept
 - the impact you expect, such as data exposure, a cross-team access or account takeover
 
-You'll get an acknowledgement within 3 business days and an assessment within 10 business days. Once a fix is released, the advisory is published and the reporter is credited, unless you ask to stay anonymous.
+You'll get an acknowledgement within 7 days and an assessment within 15 days. Once a fix is released, the advisory is published and the reporter is credited, unless you ask to stay anonymous.
 
 ## Scope
 
