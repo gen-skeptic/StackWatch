@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block main %}
 <section class="stack-list">
-  <h1>{{ team.name }}</h1>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ team.name }}</h1>
   <p>{% if team.personal() %}Personal{% else %}Shared{% endif %} team · {{ team.role }}</p>
-  <h2>Stacks</h2>
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Stacks</h2>
   {% if stacks.is_empty() %}<p>There are no stacks in this team.</p>{% endif %}
-  <ul>
+  <ul class="ticks">
     {% for stack in stacks %}
       <li><a href="/stack/{{ stack.id }}">{{ stack.name }}</a></li>
     {% endfor %}
@@ -20,7 +20,7 @@
     <button type="submit" class="button">Move stack</button>
   </form>
   {% endif %}
-  <h2>Members</h2>
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Members</h2>
   <ul>
   {% for member in members %}
     <li>
@@ -44,7 +44,7 @@
   </ul>
   {% if !team.personal() %}
     {% if team.owner() %}
-    <h2>Invite a member</h2>
+    <h2><span class="prompt" aria-hidden="true">&gt;_</span> Invite a member</h2>
     <form method="post" action="/teams/{{ team.id }}/invite">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label for="invite-role">Invite role</label>

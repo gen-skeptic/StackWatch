@@ -10,7 +10,8 @@
   <p>You have reached the 50-item limit. <a href="/account">Verify your alert address</a> to add more.</p>
   {% endif %}
   {% if items.is_empty() %}
-  <div class="panel-cut empty dot-grid">
+  <div class="panel-cut empty dot-grid accent-blue">
+    <span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></span>
     <h2>Your stack is empty.</h2>
   </div>
   {% endif %}
@@ -69,6 +70,7 @@
           <th scope="row">{{ item.raw_name }}</th>
           <td class="mono">{{ item.version_spec }}</td>
           <td>
+            <span class="swatch sig-{{ item.monitoring_status }}" aria-hidden="true"></span>
             {% match item.finding_id %}
             {% when Some with (id) %}<a href="/findings/{{ id }}">{{ item.monitoring_label() }}</a>
             {% when None %}{{ item.monitoring_label() }}{% if item.needs_lockfile %}. Add a lockfile to check the exact version.{% endif %}

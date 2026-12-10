@@ -27,9 +27,10 @@ pub(crate) const LOGO_DARK_FILE: &str = "stackwatch-logo-c6631092d83bb21f.png";
 pub(crate) const LOGO_LIGHT_FILE: &str = "stackwatch-logo-light-8f322a544605c334.png";
 pub(crate) const ICON_32_FILE: &str = "stackwatch-icon-32-deb42766e908cc40.png";
 pub(crate) const ICON_180_FILE: &str = "stackwatch-icon-180-596717030134793f.png";
-// These two are also named in assets/manifest.webmanifest; a test keeps them in step.
+// These three are also named in assets/manifest.webmanifest; a test keeps them in step.
 pub(crate) const ICON_192_FILE: &str = "stackwatch-icon-192-d8de939e0132c0aa.png";
 pub(crate) const ICON_512_FILE: &str = "stackwatch-icon-512-0d84d18e969b78f4.png";
+pub(crate) const ICON_MASKABLE_FILE: &str = "stackwatch-icon-maskable-512-0c520abba179fe23.png";
 
 macro_rules! asset {
     ($path:expr, $source:literal, $content_type:literal) => {
@@ -69,6 +70,11 @@ static ASSETS: &[Asset] = &[
     asset!(ICON_180_FILE, "stackwatch-icon-180.png", "image/png"),
     asset!(ICON_192_FILE, "stackwatch-icon-192.png", "image/png"),
     asset!(ICON_512_FILE, "stackwatch-icon-512.png", "image/png"),
+    asset!(
+        ICON_MASKABLE_FILE,
+        "stackwatch-icon-maskable-512.png",
+        "image/png"
+    ),
     asset!(
         "THIRD-PARTY-NOTICES-af6a488de1494c37.txt",
         "THIRD-PARTY-NOTICES.txt",
@@ -338,12 +344,13 @@ mod tests {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../assets/manifest.webmanifest")).unwrap();
         let icons = manifest["icons"].as_array().unwrap();
-        assert_eq!(icons.len(), 2);
+        assert_eq!(icons.len(), 3);
         let serve = serve::app(public_state());
         for icon in icons {
             let src = icon["src"].as_str().unwrap();
             assert!(src.starts_with("/static/"), "{src}");
-            assert_eq!(icon["purpose"], "any");
+            let purpose = icon["purpose"].as_str().unwrap();
+            assert!(purpose == "any" || purpose == "maskable", "{src}");
             let reply = send(&serve, Actor::Anonymous, Method::GET, src).await;
             assert_eq!(reply.status, StatusCode::OK, "{src}");
             assert_eq!(reply.headers[header::CONTENT_TYPE], "image/png", "{src}");

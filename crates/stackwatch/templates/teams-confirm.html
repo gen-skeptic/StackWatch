@@ -2,14 +2,14 @@
 {% block main %}
 <section class="stack-list">
   {% if deleting %}
-  <h1>Delete {{ team_name }}</h1>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Delete {{ team_name }}</h1>
   <p>This permanently deletes the team and its stacks for every member.</p>
   <form method="post" action="/teams/{{ team_id }}/delete">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="button">Permanently delete team</button>
   </form>
   {% else %}
-  <h1>Leave {{ team_name }}</h1>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Leave {{ team_name }}</h1>
   <p>You will lose access to this team's stacks. A shared team must retain at least one owner.</p>
   <form method="post" action="/teams/{{ team_id }}/leave">
     <input type="hidden" name="csrf" value="{{ csrf }}">

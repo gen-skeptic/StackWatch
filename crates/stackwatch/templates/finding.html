@@ -27,7 +27,7 @@
   {% endif %}
   {% if let Some(ai) = explanation %}
   <section class="panel stack-list" id="explanation" aria-labelledby="explanation-heading">
-    <h2 id="explanation-heading">Explain finding</h2>
+    <h2 id="explanation-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Explain finding</h2>
     {% if let Some(message) = ai.error %}<p class="notice notice-error" role="alert">{{ message }}</p>{% endif %}
     {% if let Some(job) = ai.latest %}
       {% if ai.pending() %}

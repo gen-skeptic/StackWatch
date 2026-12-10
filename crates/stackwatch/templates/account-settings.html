@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block main %}
 <section class="stack-list" aria-labelledby="account-title">
-  <h1 id="account-title">Your account</h1>
+  <h1 class="page-title" id="account-title"><span class="prompt" aria-hidden="true">&gt;_</span> Your account</h1>
   <p>You’re signed in to StackWatch.</p>
-  <h2>Alert email</h2>
+  <section class="panel stack-list accent-blue">
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Alert email</h2>
   {% if verified %}
   <p><strong>Verified alert address</strong> {{ email }}</p>
   {% else if !email.is_empty() %}
@@ -18,7 +19,9 @@
     <button type="submit" class="button button-primary">Send verification</button>
   </form>
   <p><a href="/alerts">Manage alert preferences</a></p>
-  <h2>Your data</h2>
+  </section>
+  <section class="panel stack-list accent-lavender">
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Your data</h2>
   <form method="post" action="/account/export">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="button">Download a JSON export</button>
@@ -26,7 +29,9 @@
   {% if deletion %}
   <p><a href="/account/delete">Delete your account</a></p>
   {% endif %}
-  <h2>Sessions</h2>
+  </section>
+  <section class="panel stack-list accent-quiet">
+  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Sessions</h2>
   <form method="post" action="/logout">
     <button type="submit" class="button">Sign out</button>
   </form>
@@ -34,5 +39,6 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="button">Sign out everywhere</button>
   </form>
+  </section>
 </section>
 {% endblock %}

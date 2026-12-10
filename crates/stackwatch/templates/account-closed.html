@@ -5,7 +5,7 @@
 {% endblock %}
 {% block main %}
 <section class="stack-list">
-  <h1>{{ title }}</h1>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ title }}</h1>
   <p>{{ message }}</p>
   {% if let Some(url) = destination %}
   <p><a id="continue-sign-out" class="button button-primary" href="{{ url }}">{{ label }}</a></p>

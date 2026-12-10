@@ -5,7 +5,7 @@
   <p>Add a public hostname, verify that you control its DNS, and check its HTTP response headers.</p>
   {% if !checks_enabled %}<p class="notice notice-info">Site verification and header checks are currently unavailable.</p>{% endif %}
   <a class="button button-primary" href="/sites/new">Add a site</a>
-  {% if sites.is_empty() %}<div class="panel-cut empty"><p>No sites have been added.</p></div>
+  {% if sites.is_empty() %}<div class="panel-cut empty dot-grid accent-mint"><span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><p>No sites have been added.</p></div>
   {% else %}<div class="table-wrap" role="region" aria-label="Sites" tabindex="0"><table class="table">
     <thead><tr><th scope="col">Hostname</th><th scope="col">Stack</th><th scope="col">Status</th></tr></thead>
     <tbody>{% for site in sites %}<tr><th scope="row"><a href="/sites/{{ site.id }}">{{ site.hostname }}</a></th><td>{{ site.stack_name }}</td><td>{{ site.status() }}</td></tr>{% endfor %}</tbody>

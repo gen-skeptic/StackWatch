@@ -3,14 +3,14 @@
 <section class="stack-list" aria-labelledby="findings-heading">
   <h1 class="page-title" id="findings-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Findings</h1>
   {% if entries.is_empty() %}
-  <div class="panel-cut empty"><h2>No open findings to display</h2><p>Matching depends on each source’s coverage, freshness and version information.</p></div>
+  <div class="panel-cut empty dot-grid accent-mint"><span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M12 2 4 5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></span><h2>No open findings to display</h2><p>Matching depends on each source’s coverage, freshness and version information.</p></div>
   {% else %}
   <div class="table-wrap" role="region" aria-label="Open findings" tabindex="0"><table class="table">
     <caption>Open and acknowledged findings</caption>
     <thead><tr><th scope="col">Finding</th><th scope="col">Status</th><th scope="col">Software</th><th scope="col">Stack</th></tr></thead>
     <tbody>{% for entry in entries %}
       <tr><th scope="row"><a href="/findings/{{ entry.id }}">{{ entry.title() }}</a></th>
-      <td>{{ entry.status() }}{% if entry.state == "acknowledged" %} · Acknowledged{% endif %}</td>
+      <td><span class="swatch {% if entry.status() == "End of life soon" %}accent-caution{% else %}accent-danger{% endif %}" aria-hidden="true"></span>{{ entry.status() }}{% if entry.state == "acknowledged" %} · Acknowledged{% endif %}</td>
       <td>{{ entry.raw_name }} <span class="mono">{{ entry.version_spec }}</span></td>
       <td><a href="/stack/{{ entry.stack_id }}">{{ entry.stack_name }}</a></td></tr>
     {% endfor %}</tbody>

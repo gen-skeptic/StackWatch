@@ -5,7 +5,7 @@
 {% endblock %}
 {% block main %}
 <section class="stack-list" aria-labelledby="logout-heading">
-  <h1 id="logout-heading">Signed out of StackWatch</h1>
+  <h1 class="page-title" id="logout-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Signed out of StackWatch</h1>
   {% if let Some(url) = destination %}
   <p><a id="continue-sign-out" class="button button-primary" href="{{ url }}">Continue to the sign-in service to finish</a></p>
   {% endif %}

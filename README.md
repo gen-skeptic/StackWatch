@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/readme/banner.png" alt="StackWatch logo and tagline: tell it what software you run, and it tells you when something becomes dangerous. Beside it, design mockups of a stack page with ranked findings and a finding on a phone, using sample data. Data sources: CISA KEV, OSV.dev, endoflife.date and the MDN HTTP Observatory." width="100%">
+<img src="docs/assets/readme/banner.png" alt="StackWatch logo and tagline: tell it what software you run, and it tells you when something becomes dangerous. Data sources: CISA KEV, OSV.dev, endoflife.date and the HTTP Observatory. Beside it, the StackWatch dashboard with sample data and the landing page on a phone." width="100%">
 
 <br>
+
+**Try it at [stackwatch.dautel.io](https://stackwatch.dautel.io)**
 
 [![Status: guarded testing](https://img.shields.io/badge/%3E__-guarded_testing-89b4fa?style=flat-square&labelColor=1e1e2e)](#_-status)
 [![Live preview](https://img.shields.io/badge/preview-stackwatch.dautel.io-a6e3a1?style=flat-square&labelColor=1e1e2e)](https://stackwatch.dautel.io)
@@ -47,9 +49,9 @@ It's for small businesses, IT teams, homelabbers and developers who don't have a
 
 ## >_ Screens
 
-<img src="docs/assets/readme/screens.png" alt="Four views of StackWatch. Top left: the live preview landing page at stackwatch.dautel.io. Top right: a stack page listing items ranked by status, from malicious package and actively exploited to no known issues and partly checked. Bottom left: the stacks list in the light theme. Bottom right: a finding and the alert settings on a phone, beside the StackWatch app icon." width="100%">
+<img src="docs/assets/readme/screens.png" alt="Four views of StackWatch. Top left: the landing page, with a diagram of your stack flowing through StackWatch to CISA KEV, OSV.dev, endoflife.date and the HTTP Observatory, then to alerts. Top right: the dashboard with metric tiles for software, findings, sites and release-cycle age. Bottom left: the same dashboard in the light theme. Bottom right: the landing page and dashboard on a phone." width="100%">
 
-<sub>The landing screenshot is from an earlier build. The other views are design mockups from the approved [prototype](docs/prototype/index.html), filled with sample data.</sub>
+<sub>Screenshots of the current build. The dashboard views use sample data. See it live at [stackwatch.dautel.io](https://stackwatch.dautel.io).</sub>
 
 ---
 
@@ -155,7 +157,7 @@ Load the roles once per test instance. SQLx creates and drops separate databases
 
 ## >_ Design
 
-The interface uses the tokens and type of the Dautel Design System: Catppuccin Mocha and Latte colors, Manrope for text and JetBrains Mono for labels and code. Every page meets WCAG 2.1 AA contrast in both themes. StackWatch has its own logo and app icon, in [docs/assets/brand](docs/assets/brand/README.md), and carries no Dautel logo. The approved screens are in the [clickable prototype](docs/prototype/index.html) and [user flows](docs/ux-flows.md).
+The interface uses the tokens and type of the Dautel Design System: Catppuccin Mocha and Latte colors, Manrope for text and JetBrains Mono for labels and code. Every page meets WCAG 2.1 AA contrast in both themes. Each accent has one meaning: blue for actions and stacks, mint for healthy and sites, lavender for operations, red for findings and yellow for end of life soon. Status is always shown in words, and color only reinforces it. Pages use drawn line grids, chamfered panels, icon tiles and small charts, with no shadows or color washes. The layout works down to 320 pixels wide, and the installable app has a maskable icon, theme colors and safe-area support for phones. StackWatch has its own logo and app icon, in [docs/assets/brand](docs/assets/brand/README.md), and carries no Dautel logo. The repository's social preview is [docs/assets/readme/social-preview.png](docs/assets/readme/social-preview.png). The approved screens are in the [clickable prototype](docs/prototype/index.html) and [user flows](docs/ux-flows.md).
 
 ---
 

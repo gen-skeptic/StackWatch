@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block main %}
 <section class="stack-list">
-  <h1>Delete your account</h1>
+  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Delete your account</h1>
   <p>Deleting your account permanently removes your personal stacks and signs you out on every device. Transfer ownership of shared teams with other members before completing this action.</p>
   {% if fresh %}
   <form method="post" action="/account/delete">

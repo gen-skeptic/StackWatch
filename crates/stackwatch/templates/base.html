@@ -2,8 +2,10 @@
 <html lang="en"{% if let Some(theme) = layout.theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1e2e">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eff1f5">
 {% if layout.noindex %}<meta name="robots" content="noindex">
 {% endif %}<title>{{ layout.title }} | StackWatch</title>
 <link rel="stylesheet" href="/static/{{ layout.stylesheet_file() }}">
