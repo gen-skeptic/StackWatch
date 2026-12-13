@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list" aria-labelledby="dashboard-heading">
-  <h1 class="page-title" id="dashboard-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Dashboard</h1>
+<section class="stack-list workspace-view workspace-blue" aria-labelledby="dashboard-heading">
+  <div class="workspace-banner">
+    <h1 class="page-title" id="dashboard-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Dashboard</h1>
+    <svg class="workspace-art" viewBox="0 0 176 60" aria-hidden="true" focusable="false">
+      <path class="workspace-wire" d="M4 16h16l14 14h16M4 44h16l14-14M126 30h16l14-14h16M142 30l14 14h16"/>
+      <path class="workspace-ports" d="M4 16h1M4 44h1M171 16h1M171 44h1"/>
+      <rect x="62" y="8" width="52" height="44" rx="4"/><path class="workspace-secondary" d="M62 20h52M72 14h3m6 0h3"/><path class="workspace-tertiary" d="M74 42v-8m14 8V26m14 16V31"/>
+    </svg>
+  </div>
   {% if stacks.is_empty() %}
   <div class="panel-cut empty dot-grid accent-blue">
     <span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></span>

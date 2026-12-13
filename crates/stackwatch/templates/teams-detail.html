@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list">
+<section class="stack-list team-space">
   <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ team.name }}</h1>
   <p>{% if team.personal() %}Personal{% else %}Shared{% endif %} team · {{ team.role }}</p>
   <h2><span class="prompt" aria-hidden="true">&gt;_</span> Stacks</h2>
@@ -20,7 +20,7 @@
     <button type="submit" class="button">Move stack</button>
   </form>
   {% endif %}
-  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Members</h2>
+  <h2 class="team-heading"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M8.5 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path class="partner" d="M16 3a4 4 0 0 1 0 8m1 3a5 5 0 0 1 5 5v2"/></svg> Members</h2>
   <ul class="flow-members">
   {% for member in members %}
     <li>

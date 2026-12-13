@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list" aria-labelledby="findings-heading">
-  <h1 class="page-title" id="findings-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Findings</h1>
+<section class="stack-list workspace-view workspace-lavender" aria-labelledby="findings-heading">
+  <div class="workspace-banner">
+    <h1 class="page-title" id="findings-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Findings</h1>
+    <svg class="workspace-art" viewBox="0 0 176 60" aria-hidden="true" focusable="false">
+      <path class="workspace-wire" d="M4 16h16l14 14h16M4 44h16l14-14M126 30h16l14-14h16M142 30l14 14h16"/>
+      <path class="workspace-ports" d="M4 16h1M4 44h1M171 16h1M171 44h1"/>
+      <path d="m88 5 22 8v15q0 15-22 27Q66 43 66 28V13Z"/><circle class="workspace-secondary" cx="86" cy="26" r="8"/><path class="workspace-tertiary" d="m92 32 7 7"/>
+    </svg>
+  </div>
   {% if entries.is_empty() %}
   <div class="panel-cut empty dot-grid accent-mint"><span class="icon-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M12 2 4 5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></span><h2>No open findings to display</h2><p>Matching depends on each source’s coverage, freshness and version information.</p></div>
   {% else %}

@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list">
+<section class="stack-list team-space">
   <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Teams</h1>
   <ul class="flow-members">
     {% for team in teams %}
     <li><a href="/teams/{{ team.id }}">{{ team.name }}</a> <span class="flow-role">{{ team.role }}</span></li>
     {% endfor %}
   </ul>
-  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Create a shared team</h2>
+  <h2 class="team-heading"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M8.5 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path class="partner" d="M16 3a4 4 0 0 1 0 8m1 3a5 5 0 0 1 5 5v2"/></svg> Create a shared team</h2>
   <form method="post" action="/teams">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="team-name">Team name</label>

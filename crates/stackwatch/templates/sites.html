@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list">
-  <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Sites</h1>
+<section class="stack-list workspace-view workspace-mint">
+  <div class="workspace-banner">
+    <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Sites</h1>
+    <svg class="workspace-art" viewBox="0 0 176 60" aria-hidden="true" focusable="false">
+      <path class="workspace-wire" d="M4 16h16l14 14h16M4 44h16l14-14M126 30h16l14-14h16M142 30l14 14h16"/>
+      <path class="workspace-ports" d="M4 16h1M4 44h1M171 16h1M171 44h1"/>
+      <circle cx="88" cy="30" r="24"/><ellipse class="workspace-secondary" cx="88" cy="30" rx="10" ry="24"/><path class="workspace-tertiary" d="M67 20h42M64 30h48M67 40h42"/>
+    </svg>
+  </div>
   <p>Add a public hostname, verify that you control its DNS, and check its HTTP response headers.</p>
   {% if !checks_enabled %}<p class="notice notice-info">Site verification and header checks are currently unavailable.</p>{% endif %}
   <a class="button button-primary" href="/sites/new">Add a site</a>

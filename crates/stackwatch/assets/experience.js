@@ -8,6 +8,16 @@
     const play = figure.querySelector("[data-demo-play]");
     const caption = figure.querySelector("[data-demo-caption]");
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    // Start once on view, including when the diagram sits below the fold.
+    // A manual walkthrough always takes precedence over the introduction.
+    if (!motion.matches && "IntersectionObserver" in window) {
+        const observer = new IntersectionObserver(([entry]) => {
+            if (entry.intersectionRatio < 0.35) return;
+            observer.disconnect();
+            if (!motion.matches && !figure.dataset.stage) figure.classList.add("trace-intro");
+        }, { threshold: 0.35 });
+        observer.observe(figure);
+    }
     const stages = [
         ["package", "An npm package and its version enter your stack."],
         ["check", "StackWatch checks the version against OSV.dev."],
@@ -29,10 +39,12 @@
     play.hidden = false;
     play.addEventListener("click", () => {
         if (play.hasAttribute("aria-disabled")) return;
+        figure.classList.remove("trace-intro");
         play.setAttribute("aria-disabled", "true");
         show(motion.matches ? stages.length - 1 : 0);
     });
     motion.addEventListener("change", () => {
+        if (motion.matches) figure.classList.remove("trace-intro");
         if (motion.matches && play.hasAttribute("aria-disabled")) {
             window.clearTimeout(timer);
             show(stages.length - 1);

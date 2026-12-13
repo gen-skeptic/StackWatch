@@ -1,10 +1,17 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list" aria-labelledby="stack-heading">
+<section class="stack-list workspace-view workspace-blue" aria-labelledby="stack-heading">
   <nav class="breadcrumb" aria-label="Breadcrumb">
     <a href="/stack">Stacks</a> / <span aria-current="page">{{ stack.name }}</span>
   </nav>
-  <h1 class="page-title" id="stack-heading"><span class="prompt" aria-hidden="true">&gt;_</span> {{ stack.name }}</h1>
+  <div class="workspace-banner">
+    <h1 class="page-title" id="stack-heading"><span class="prompt" aria-hidden="true">&gt;_</span> {{ stack.name }}</h1>
+    <svg class="workspace-art" viewBox="0 0 176 60" aria-hidden="true" focusable="false">
+      <path class="workspace-wire" d="M4 16h16l14 14h16M4 44h16l14-14M126 30h16l14-14h16M142 30l14 14h16"/>
+      <path class="workspace-ports" d="M4 16h1M4 44h1M171 16h1M171 44h1"/>
+      <path d="m88 5 28 13-28 13-28-13Z"/><path class="workspace-secondary" d="m60 30 28 13 28-13"/><path class="workspace-tertiary" d="m60 42 28 13 28-13"/>
+    </svg>
+  </div>
   <p class="lead">{{ items.len() }} saved version{% if items.len() != 1 %}s{% endif %}</p>
   {% if full %}
   <p>You have reached the 50-item limit. <a href="/account">Verify your alert address</a> to add more.</p>
