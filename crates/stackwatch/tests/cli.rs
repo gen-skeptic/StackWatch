@@ -232,7 +232,18 @@ impl Drop for RoleProcess {
 #[test]
 fn every_role_exits_cleanly_on_sigterm() {
     for role in ["serve", "worker", "agents"] {
-        RoleProcess::start(stackwatch(role), role).stop(role);
+        // Keep startup database work pending until cancellation. A failed DNS
+        // lookup can otherwise race SIGTERM and emit an unrelated sweep warning.
+        let database = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut command = stackwatch(role);
+        command.env(
+            "STACKWATCH_DATABASE_URL",
+            format!(
+                "postgres://{}/db?sslmode=disable",
+                database.local_addr().unwrap()
+            ),
+        );
+        RoleProcess::start(command, role).stop(role);
     }
 }
 

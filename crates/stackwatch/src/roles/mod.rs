@@ -355,8 +355,10 @@ pub async fn run(
         }
     }
     let _ = stop_tx.send(true);
-    background.abort_all();
-    servers.await
+    // Aborting alone lets an in-flight worker poll log after "stopped".
+    // Join cancelled tasks while the listeners drain.
+    let (result, ()) = tokio::join!(servers, background.shutdown());
+    result
 }
 
 #[cfg(test)]
