@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list" aria-labelledby="account-title">
+<section class="stack-list account-space" aria-labelledby="account-title">
   <h1 class="page-title" id="account-title"><span class="prompt" aria-hidden="true">&gt;_</span> Your account</h1>
   <p>You’re signed in to StackWatch.</p>
   <section class="panel stack-list accent-blue">
@@ -30,7 +30,7 @@
   <p><a href="/account/delete">Delete your account</a></p>
   {% endif %}
   </section>
-  <section class="panel stack-list accent-quiet">
+  <section class="panel stack-list accent-mint">
   <h2><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4m-5 0h10"/></svg> Sessions</h2>
   <form method="post" action="/logout">
     <button type="submit" class="button">Sign out</button>

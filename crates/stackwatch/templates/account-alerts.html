@@ -10,10 +10,10 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <fieldset>
       <legend>Finding types</legend>
-      <p><label><input type="checkbox" name="malware" value="on"{% if malware %} checked{% endif %}> Malicious packages</label></p>
-      <p><label><input type="checkbox" name="kev" value="on"{% if kev %} checked{% endif %}> Known exploited vulnerabilities</label></p>
-      <p><label><input type="checkbox" name="vuln" value="on"{% if vuln %} checked{% endif %}> Vulnerabilities</label></p>
-      <p><label><input type="checkbox" name="eol" value="on"{% if eol %} checked{% endif %}> End of life</label></p>
+      <p class="accent-danger"><label><input type="checkbox" name="malware" value="on"{% if malware %} checked{% endif %}> Malicious packages</label></p>
+      <p class="accent-caution"><label><input type="checkbox" name="kev" value="on"{% if kev %} checked{% endif %}> Known exploited vulnerabilities</label></p>
+      <p class="accent-lavender"><label><input type="checkbox" name="vuln" value="on"{% if vuln %} checked{% endif %}> Vulnerabilities</label></p>
+      <p class="accent-blue"><label><input type="checkbox" name="eol" value="on"{% if eol %} checked{% endif %}> End of life</label></p>
     </fieldset>
     <p><label for="lead-time">End-of-life warning days</label>
       <input id="lead-time" name="lead" type="number" min="0" max="365" value="{{ lead }}" required></p>
@@ -25,7 +25,7 @@
     <button type="submit" class="button button-primary">Save preferences</button>
   </form>
   <section class="email" id="delivery-preview" hidden aria-live="polite" aria-atomic="true">
-    <header><strong>Alert preview</strong> <span></span></header>
+    <header><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 17h18l-2-4v-3a7 7 0 0 0-14 0v3ZM10 20q2 3 4 0M12 1v2"/></svg> <strong>Alert preview</strong> <span></span></header>
     <p class="email-body"></p>
   </section>
   </div>
