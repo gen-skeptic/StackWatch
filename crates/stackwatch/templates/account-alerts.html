@@ -5,6 +5,7 @@
   {% if !verified %}
   <p>Verify an alert address before receiving mail. <a href="/account">Manage your alert address</a></p>
   {% endif %}
+  <div class="flow-alerts">
   <form method="post" action="/alerts" class="form-stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <fieldset>
@@ -23,5 +24,10 @@
       </select></p>
     <button type="submit" class="button button-primary">Save preferences</button>
   </form>
+  <section class="email" id="delivery-preview" hidden aria-live="polite" aria-atomic="true">
+    <header><strong>Alert preview</strong> <span></span></header>
+    <p class="email-body"></p>
+  </section>
+  </div>
 </section>
 {% endblock %}

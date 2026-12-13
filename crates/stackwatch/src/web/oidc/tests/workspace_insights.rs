@@ -51,6 +51,27 @@ pub(super) async fn exercise(
     assert!(dashboard_html.contains("Pacman packages"));
     assert!(dashboard_html.contains("Get recommendations"));
 
+    let checked = browser_request(
+        app,
+        Method::GET,
+        "/dashboard?coverage=checked",
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(checked.status, StatusCode::OK);
+    let breakdown = std::str::from_utf8(&checked.body)
+        .unwrap()
+        .split_once(r#"id="coverage-items""#)
+        .unwrap()
+        .1
+        .split_once("</section>")
+        .unwrap()
+        .0;
+    assert!(breakdown.contains("Fixture oldest"));
+    assert!(breakdown.contains("Fixture newer"));
+    assert!(breakdown.contains(&format!("/stack/{stack}#item-")));
+    assert!(!breakdown.contains("Other team stack"));
+
     let stack_path = format!("/stack/{stack}");
     let page = browser_request(app, Method::GET, &stack_path, Some(cookie)).await;
     let page_html = std::str::from_utf8(&page.body).unwrap();

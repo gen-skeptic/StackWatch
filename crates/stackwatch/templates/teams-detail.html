@@ -11,7 +11,7 @@
     {% endfor %}
   </ul>
   {% if !movable.is_empty() %}
-  <form method="post" action="/teams/{{ team.id }}/move">
+  <form method="post" action="/teams/{{ team.id }}/move" data-move="{{ team.name }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="stack-to-move">Stack to move into this team</label>
     <select id="stack-to-move" name="stack" required>
@@ -21,12 +21,12 @@
   </form>
   {% endif %}
   <h2><span class="prompt" aria-hidden="true">&gt;_</span> Members</h2>
-  <ul>
+  <ul class="flow-members">
   {% for member in members %}
     <li>
-      {% if member.own %}You{% else %}Member {{ member.user_id }}{% endif %} · {{ member.role }}
+      <span>{% if member.own %}You{% else %}Member {{ member.user_id }}{% endif %}</span> <span class="flow-role">{{ member.role }}</span>
       {% if team.owner() && !team.personal() %}
-      <form method="post" action="/teams/{{ team.id }}/role">
+      <form method="post" action="/teams/{{ team.id }}/role" data-role-change>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="member" value="{{ member.user_id }}">
         <label for="role-{{ member.user_id }}">Role</label>

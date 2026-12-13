@@ -3,6 +3,11 @@
 <section class="stack-list" aria-labelledby="version-heading">
   <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <a href="/stack/{{ stack.id }}/catalog">Search software</a> / <span aria-current="page">Version</span></nav>
   <h1 id="version-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Add {{ choice.name }}</h1>
+  <ol class="flow-steps" aria-label="Progress">
+    <li aria-current="step">Version</li>
+    <li>Review</li>
+    <li>Save</li>
+  </ol>
   {% if let Some(message) = error %}
   <p class="notice notice-error" role="alert"><strong class="word">Error</strong> {{ message }}</p>
   {% endif %}

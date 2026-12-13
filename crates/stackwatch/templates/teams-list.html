@@ -2,9 +2,9 @@
 {% block main %}
 <section class="stack-list">
   <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Teams</h1>
-  <ul class="ticks">
+  <ul class="flow-members">
     {% for team in teams %}
-    <li><a href="/teams/{{ team.id }}">{{ team.name }}</a> · {{ team.role }}</li>
+    <li><a href="/teams/{{ team.id }}">{{ team.name }}</a> <span class="flow-role">{{ team.role }}</span></li>
     {% endfor %}
   </ul>
   <h2><span class="prompt" aria-hidden="true">&gt;_</span> Create a shared team</h2>

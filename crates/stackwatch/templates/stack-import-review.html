@@ -3,6 +3,11 @@
 <section class="stack-list" aria-labelledby="preview-heading">
   <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <a href="/stack/{{ stack.id }}/import">Import</a> / <span aria-current="page">Preview</span></nav>
   <h1 id="preview-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Preview import</h1>
+  <ol class="flow-steps" aria-label="Progress">
+    <li>File</li>
+    <li aria-current="step">Review</li>
+    <li>Apply</li>
+  </ol>
   <p class="lead">{{ title }} · {{ plan.added.len() }} added, {{ plan.updated_count() }} updated, {{ plan.removed_count() }} removed, {{ plan.unchanged }} unchanged.</p>
   {% if warnings > 0 %}
     {% if sbom %}
@@ -25,12 +30,12 @@
   </form>
   {% if !plan.rows.is_empty() %}
   <div class="table-wrap" tabindex="0" role="region" aria-labelledby="change-caption">
-    <table class="table">
+    <table class="table" id="import-changes">
       <caption id="change-caption">Software changes</caption>
       <thead><tr><th scope="col">Software</th><th scope="col">Action</th><th scope="col">Previous version</th><th scope="col">New version</th><th scope="col">Scope</th></tr></thead>
       <tbody>
         {% for row in plan.rows %}
-        <tr><th scope="row">{{ row.name }}</th><td>{{ row.action }}</td><td class="mono">{{ row.previous }}</td><td class="mono">{{ row.version }}{% if row.resolution == "range" %} (range){% endif %}</td><td>{{ row.scope }}</td></tr>
+        <tr><th scope="row">{{ row.name }}</th><td data-change="{{ row.action }}">{{ row.action }}</td><td class="mono">{{ row.previous }}</td><td class="mono">{{ row.version }}{% if row.resolution == "range" %} (range){% endif %}</td><td>{{ row.scope }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

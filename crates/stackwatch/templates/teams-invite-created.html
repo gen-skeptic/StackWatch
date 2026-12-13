@@ -5,6 +5,10 @@
   <p>Share this link with the person you want to invite. It expires in seven days and can be used once.</p>
   <label for="invitation">Copy invitation link</label>
   <input id="invitation" value="{{ invitation }}" readonly>
+  <div class="actions" hidden>
+    <button class="button" type="button" data-copy="invitation">Copy link</button>
+    <span role="status"></span>
+  </div>
   <p><a href="/teams/{{ team_id }}">Return to team</a></p>
 </section>
 {% endblock %}

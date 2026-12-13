@@ -9,7 +9,7 @@
   </div>
   <div class="cols-3">
   {% for agent in definitions %}
-    <article class="panel-cut">
+    <article class="panel-cut flow-agent">
       <h2><a href="/agents/chat/{{ agent.slug }}">{{ agent.name }}</a></h2>
       <p class="mono">{{ agent.model }}</p>
       <p>{{ agent.description }}</p>

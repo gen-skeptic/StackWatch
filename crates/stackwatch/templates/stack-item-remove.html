@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="stack-list" aria-labelledby="remove-item-heading">
+<section class="stack-list panel flow-destructive" aria-labelledby="remove-item-heading">
   <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <span aria-current="page">Remove software</span></nav>
   <h1 class="page-title" id="remove-item-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Remove {{ name }} {{ version }}?</h1>
   <p>This removes the version from {{ stack.name }} and stops monitoring it there. A later import can add it back.</p>

@@ -1,5 +1,5 @@
 use askama::Template;
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
 use axum::routing::get;
@@ -43,8 +43,110 @@ struct CheckSummary {
     checked: i64,
     unmatched: i64,
     partial: i64,
+    pending: i64,
     dated: i64,
     average_age_days: Option<i64>,
+}
+
+struct CoverageGroup {
+    key: &'static str,
+    label: &'static str,
+    color: &'static str,
+    count: i64,
+    start: i64,
+}
+
+impl CheckSummary {
+    fn groups(&self) -> [CoverageGroup; 4] {
+        let mut start = 0;
+        [
+            (
+                "checked",
+                "Checked or lifecycle checked",
+                "mint",
+                self.checked,
+            ),
+            ("partly_checked", "Partly checked", "caution", self.partial),
+            (
+                "not_matched",
+                "Without a catalog match",
+                "quiet",
+                self.unmatched,
+            ),
+            ("pending", "No current result", "lavender", self.pending),
+        ]
+        .map(|(key, label, color, count)| {
+            let group = CoverageGroup {
+                key,
+                label,
+                color,
+                count,
+                start,
+            };
+            start += count;
+            group
+        })
+    }
+}
+
+#[derive(FromRow)]
+struct CoverageItem {
+    item_id: Uuid,
+    stack_id: Uuid,
+    stack_name: String,
+    name: String,
+    version: String,
+}
+
+struct CoveragePage {
+    group: CoverageGroup,
+    items: Vec<CoverageItem>,
+    offset: i64,
+}
+
+const PAGE_SIZE: i64 = 50;
+
+async fn coverage_page(
+    tx: &mut WebTransaction,
+    checks: &CheckSummary,
+    query: &str,
+) -> Result<Option<CoveragePage>, AppError> {
+    let mut params = url::form_urlencoded::parse(query.as_bytes());
+    let Some((_, key)) = params.clone().find(|(name, _)| name == "coverage") else {
+        return Ok(None);
+    };
+    let Some(group) = checks.groups().into_iter().find(|g| g.key == key) else {
+        return Ok(None);
+    };
+    let offset = params
+        .find(|(name, _)| name == "offset")
+        .and_then(|(_, value)| value.parse::<i64>().ok())
+        .filter(|n| (0..group.count).contains(n) && n % PAGE_SIZE == 0)
+        .unwrap_or_default();
+    let items = query_as(
+        "SELECT item.id AS item_id, stack.id AS stack_id, stack.name AS stack_name,
+                item.raw_name AS name, item.version_spec AS version
+           FROM app.stack_item AS item
+           JOIN app.stack AS stack ON stack.id = item.stack_id
+           LEFT JOIN app.item_check AS result ON result.stack_item_id = item.id
+                AND result.version = COALESCE(item.version_resolved, item.version_spec)
+          WHERE item.removed_at IS NULL
+            AND CASE WHEN result.status = 'lifecycle_checked' THEN 'checked'
+                     ELSE COALESCE(result.status, 'pending') END = $1
+          ORDER BY stack.name, item.raw_name, item.id
+          LIMIT $2 OFFSET $3",
+    )
+    .bind(group.key)
+    .bind(PAGE_SIZE)
+    .bind(offset)
+    .fetch_all(tx.connection())
+    .await
+    .map_err(|_| AppError::Internal)?;
+    Ok(Some(CoveragePage {
+        group,
+        items,
+        offset,
+    }))
 }
 
 #[derive(FromRow)]
@@ -73,6 +175,7 @@ struct Dashboard {
     findings: i64,
     sites: i64,
     checks: CheckSummary,
+    coverage: Option<CoveragePage>,
     oldest: Vec<OldestSoftware>,
     categories: Vec<SoftwareCategory>,
     recommendations_enabled: bool,
@@ -81,6 +184,7 @@ struct Dashboard {
 async fn dashboard(
     State(state): State<DashboardState>,
     principal: Principal,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, AppError> {
     let user = principal.user_id().ok_or(AppError::NotFound)?;
     let mut tx = WebTransaction::begin(&state.pool, user)
@@ -102,7 +206,8 @@ async fn dashboard(
     .await
     .map_err(|_| AppError::Internal)?;
     let checks = query_as(
-        "SELECT count(result.stack_item_id) AS checked,
+        "SELECT count(*) FILTER (WHERE result.status IN ('checked', 'lifecycle_checked')) AS checked,
+                count(*) FILTER (WHERE result.status IS NULL) AS pending,
                 count(*) FILTER (WHERE result.status = 'not_matched') AS unmatched,
                 count(*) FILTER (WHERE result.status = 'partly_checked') AS partial,
                 count(result.released_on) AS dated,
@@ -116,6 +221,7 @@ async fn dashboard(
     .fetch_one(tx.connection())
     .await
     .map_err(|_| AppError::Internal)?;
+    let coverage = coverage_page(&mut tx, &checks, query.as_deref().unwrap_or_default()).await?;
     let oldest = query_as(
         "SELECT item.id AS item_id, stack.id AS stack_id, stack.name AS stack_name,
                 item.raw_name AS name, item.version_spec AS version, result.released_on,
@@ -156,6 +262,7 @@ async fn dashboard(
             findings: stacks.iter().map(|stack| stack.findings).sum(),
             sites: stacks.iter().map(|stack| stack.sites).sum(),
             checks,
+            coverage,
             oldest,
             categories,
             recommendations_enabled: state.recommendations_enabled,

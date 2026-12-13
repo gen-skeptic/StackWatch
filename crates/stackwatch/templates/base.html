@@ -16,6 +16,9 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <script defer src="/static/{{ layout.install_script() }}"></script>
 {% endif %}
+{% if layout.installable || layout.is_admin() || layout.current == "/" %}
+<script defer src="/static/{{ layout.experience_script() }}"></script>
+{% endif %}
 {% block head %}{% endblock %}
 </head>
 <body>
