@@ -75,6 +75,10 @@ impl Layout {
         crate::assets::STYLESHEET_FILE
     }
 
+    pub fn experience_script(&self) -> &'static str {
+        crate::assets::EXPERIENCE_SCRIPT_FILE
+    }
+
     pub fn install_script(&self) -> &'static str {
         crate::assets::INSTALL_SCRIPT_FILE
     }
@@ -237,7 +241,14 @@ mod tests {
         let lower = html.to_lowercase();
         assert!(!lower.contains("<style"), "inline style element");
         assert!(!lower.contains(" style="), "inline style attribute");
-        assert!(!lower.contains("<script"), "script");
+        let script = format!(
+            r#"<script defer src="/static/{}"></script>"#,
+            crate::assets::EXPERIENCE_SCRIPT_FILE
+        );
+        assert!(html.contains(&script));
+        assert_eq!(lower.matches("<script").count(), 1);
+        assert!(html.contains("data-demo-play hidden"));
+        assert_eq!(html.matches("data-demo-source").count(), 2);
         assert!(!lower.contains(" onclick=") && !lower.contains(" onload="));
     }
 

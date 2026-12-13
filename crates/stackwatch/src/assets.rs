@@ -16,9 +16,10 @@ struct Asset {
 const CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 
 // The suffix is the first 16 hex digits of the served bytes' SHA-256.
-// build.rs generates the stylesheet name. Update the served names and
+// build.rs names the stylesheet and experience script. Update the served names and
 // references of the checked-in assets (fonts and notices) if they change.
 pub(crate) const STYLESHEET_FILE: &str = env!("STACKWATCH_STYLESHEET_FILE");
+pub(crate) const EXPERIENCE_SCRIPT_FILE: &str = env!("STACKWATCH_EXPERIENCE_FILE");
 pub(crate) const LOGOUT_SCRIPT_FILE: &str = "logout-33a2bb94451d6985.js";
 pub(crate) const INSTALL_SCRIPT_FILE: &str = "install-aaca24d3c871d06a.js";
 pub(crate) const CHAT_SCRIPT_FILE: &str = "agent-chat-380ed60c7103a4c6.js";
@@ -48,6 +49,11 @@ static ASSETS: &[Asset] = &[
         content_type: "text/css; charset=utf-8",
         body: include_bytes!(concat!(env!("OUT_DIR"), "/stackwatch.css")),
     },
+    asset!(
+        EXPERIENCE_SCRIPT_FILE,
+        "experience.js",
+        "text/javascript; charset=utf-8"
+    ),
     asset!(
         LOGOUT_SCRIPT_FILE,
         "logout.js",

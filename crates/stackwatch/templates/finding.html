@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block main %}
 <section class="stack-list">
-  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/findings">Findings</a> / <span aria-current="page">{{ finding.subject_key }}</span></nav>
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/findings" data-return-findings>Findings</a> / <span aria-current="page">{{ finding.subject_key }}</span></nav>
   <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ finding.title() }}</h1>
   <p class="lead">{{ finding.status() }}{% if finding.state == "resolved" %} · Resolved{% elif finding.state == "acknowledged" %} · Acknowledged{% endif %}</p>
-  <dl class="kv">
+  <dl class="kv finding-trail">
     <dt>Software</dt><dd>{{ finding.raw_name }} {{ finding.version_spec }}</dd>
     <dt>Stack</dt><dd><a href="/stack/{{ finding.stack_id }}">{{ finding.stack_name }}</a></dd>
     <dt>Match</dt><dd>{% if let Some(version) = finding.lifecycle_version() %}StackWatch checked the upstream lifecycle for version {{ version }}.{% else if finding.confidence == "product_only" %}Product-level notice. Check your version against the source.{% else %}Version match reported by the source.{% endif %}</dd>
@@ -26,7 +26,7 @@
   </form>
   {% endif %}
   {% if let Some(ai) = explanation %}
-  <section class="panel stack-list" id="explanation" aria-labelledby="explanation-heading">
+  <section class="panel accent-lavender stack-list" id="explanation" aria-labelledby="explanation-heading">
     <h2 id="explanation-heading"><span class="prompt" aria-hidden="true">&gt;_</span> Explain finding</h2>
     {% if let Some(message) = ai.error %}<p class="notice notice-error" role="alert">{{ message }}</p>{% endif %}
     {% if let Some(job) = ai.latest %}

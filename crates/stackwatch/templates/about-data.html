@@ -5,11 +5,31 @@
   <p>StackWatch checks your inventory against published advisories and release schedules. Coverage varies by ecosystem, product and version.</p>
   <p>Device imports can check published support cycles for supported software. Packages installed through pacman, dpkg or Snap are available in your inventory and have no package advisory feed here.</p>
   <p>For Arch Linux, StackWatch can compare saved pacman versions with the official x86-64 repository versions. This shows newer repository releases for matching names. Check updates with your device’s configured repositories.</p>
-  <dl class="kv">
-    <dt>Known vulnerabilities</dt><dd><a href="https://osv.dev/">Open Source Vulnerabilities</a> publishes package-level advisories.</dd>
-    <dt>Actively exploited</dt><dd><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">CISA’s catalog</a> reports vulnerabilities known to be exploited.</dd>
-    <dt>End of life</dt><dd><a href="https://endoflife.date/">endoflife.date</a> lists product release and support cycles.</dd>
-    <dt>Verified sites</dt><dd><a href="https://developer.mozilla.org/en-US/observatory">HTTP Observatory</a> grades HTTP response headers.</dd>
+  <dl class="kv source-list">
+    <dt><span class="swatch accent-blue" aria-hidden="true"></span>Known vulnerabilities</dt><dd><a href="https://osv.dev/">Open Source Vulnerabilities</a> publishes package-level advisories.
+      <details>
+        <summary>Check a package version</summary>
+        <p>A saved npm version can match an affected range. A package name alone cannot tell you whether your version is affected.</p>
+      </details>
+    </dd>
+    <dt><span class="swatch accent-danger" aria-hidden="true"></span>Actively exploited</dt><dd><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">CISA’s catalog</a> reports vulnerabilities known to be exploited.
+      <details>
+        <summary>Read an exploitation match</summary>
+        <p>A matching CVE means CISA has recorded exploitation. It does not tell you whether anyone has attacked your installation.</p>
+      </details>
+    </dd>
+    <dt><span class="swatch accent-caution" aria-hidden="true"></span>End of life</dt><dd><a href="https://endoflife.date/">endoflife.date</a> lists product release and support cycles.
+      <details>
+        <summary>Interpret a support date</summary>
+        <p>A published release cycle can tell you when support ends. An unrecognized version may have no date here.</p>
+      </details>
+    </dd>
+    <dt><span class="swatch accent-mint" aria-hidden="true"></span>Verified sites</dt><dd><a href="https://developer.mozilla.org/en-US/observatory">HTTP Observatory</a> grades HTTP response headers.
+      <details>
+        <summary>Understand a site grade</summary>
+        <p>A check can flag a missing HTTP header. The grade does not cover your application code.</p>
+      </details>
+    </dd>
   </dl>
 </section>
 {% endblock %}

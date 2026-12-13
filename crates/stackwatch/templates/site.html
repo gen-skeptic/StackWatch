@@ -3,7 +3,11 @@
 <section class="stack-list">
   <p><a href="/sites">Back to sites</a></p>
   <h1 class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> {{ site.hostname }}</h1>
-  <p class="lead">{{ site.status() }}</p>
+  <ol class="flow-steps" aria-label="Site verification">
+    <li>Hostname saved</li>
+    <li>{{ site.status() }}</li>
+    <li>{% if let Some(report) = scan %}Last grade · {{ report.grade }}{% if report.stale %} · Out of date{% endif %}{% else %}No header grade yet{% endif %}</li>
+  </ol>
   {% if !checks_enabled %}<p class="notice notice-info">Site verification and header checks are currently unavailable.</p>{% endif %}
   {% if site.verification_needs_attention() %}
   <p>Check the TXT value and record name at your DNS provider. Confirm that the hostname resolves only to public IP addresses, then retry after the DNS change propagates.</p>
@@ -27,8 +31,12 @@
   <dl class="kv">
     <dt>Type</dt><dd>TXT</dd>
     <dt>Full record name</dt><dd class="mono">_stackwatch-verify.{{ site.hostname }}</dd>
-    <dt>Record value</dt><dd class="mono">stackwatch={{ site.verify_token }}</dd>
+    <dt>Record value</dt><dd class="mono" id="dns-value">stackwatch={{ site.verify_token }}</dd>
   </dl>
+  <div class="actions" hidden>
+    <button class="button" type="button" data-copy="dns-value">Copy TXT value</button>
+    <span role="status"></span>
+  </div>
   <p>StackWatch looks for the exact TXT record in public DNS and requires the hostname to resolve to at least one IP address, with every address public. A match demonstrates control of DNS for this hostname. Keep the TXT record in place for future checks.</p>
   <p>After DNS verification, StackWatch sends the hostname to <a href="https://developer.mozilla.org/en-US/observatory/docs/faq" rel="noreferrer">MDN HTTP Observatory</a> for a separate header grade. The service publishes the hostname’s scan history.</p>
   {% if checks_enabled %}

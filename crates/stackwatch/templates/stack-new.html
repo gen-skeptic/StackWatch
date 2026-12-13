@@ -21,6 +21,7 @@
       <input id="stack-name" name="name" type="text" value="{{ name }}" maxlength="80" required
         aria-describedby="stack-name-hint{% if error.is_some() %} stack-error{% endif %}">
     </div>
+    <p class="flow-note" id="stack-destination" hidden></p>
     <div class="actions">
       <button class="button button-primary" type="submit">Create stack</button>
       <button class="button button-link" type="submit" name="continue_to" value="import">Create and import</button>

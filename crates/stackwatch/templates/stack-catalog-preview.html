@@ -3,6 +3,11 @@
 <section class="stack-list" aria-labelledby="catalog-preview-heading">
   <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/stack">Stacks</a> / <a href="/stack/{{ stack.id }}">{{ stack.name }}</a> / <a href="/stack/{{ stack.id }}/catalog">Search software</a> / <span aria-current="page">Preview</span></nav>
   <h1 id="catalog-preview-heading" class="page-title"><span class="prompt" aria-hidden="true">&gt;_</span> Review before adding</h1>
+  <ol class="flow-steps" aria-label="Progress">
+    <li>Version</li>
+    <li aria-current="step">Review</li>
+    <li>Save</li>
+  </ol>
   <dl class="kv">
     <dt>Software</dt><dd>{{ item.raw_name }}</dd>
     <dt>Version</dt><dd class="mono">{{ item.version_spec }}</dd>

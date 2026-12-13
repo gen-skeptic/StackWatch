@@ -7,6 +7,11 @@ fn main() {
     println!("cargo:rerun-if-changed=../../migrations");
     println!("cargo:rerun-if-changed=assets/stackwatch.css");
 
+    println!("cargo:rerun-if-changed=assets/experience.js");
+    let script = fs::read("assets/experience.js").expect("read the StackWatch interaction script");
+    let prefix = digest_prefix(&script);
+    println!("cargo:rustc-env=STACKWATCH_EXPERIENCE_FILE=experience-{prefix:016x}.js");
+
     let mut stylesheet = fs::read_to_string("assets/stackwatch.css")
         .expect("read the StackWatch stylesheet")
         .replace("\r\n", "\n");
@@ -19,10 +24,14 @@ fn main() {
     );
     stylesheet.push_str(&device_light);
 
-    let digest = Sha256::digest(stylesheet.as_bytes());
-    let prefix = u64::from_be_bytes(digest[..8].try_into().expect("SHA-256 has 32 bytes"));
+    let prefix = digest_prefix(stylesheet.as_bytes());
     println!("cargo:rustc-env=STACKWATCH_STYLESHEET_FILE=stackwatch-{prefix:016x}.css");
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
     fs::write(out_dir.join("stackwatch.css"), stylesheet).expect("write the generated stylesheet");
+}
+
+fn digest_prefix(bytes: &[u8]) -> u64 {
+    let digest = Sha256::digest(bytes);
+    u64::from_be_bytes(digest[..8].try_into().expect("SHA-256 has 32 bytes"))
 }

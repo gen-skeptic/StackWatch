@@ -4,11 +4,11 @@
   <h1 class="page-title" id="account-title"><span class="prompt" aria-hidden="true">&gt;_</span> Your account</h1>
   <p>You’re signed in to StackWatch.</p>
   <section class="panel stack-list accent-blue">
-  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Alert email</h2>
+  <h2><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg> Alert email</h2>
   {% if verified %}
-  <p><strong>Verified alert address</strong> {{ email }}</p>
+  <p class="flow-note accent-mint"><strong>Verified alert address</strong> {{ email }}</p>
   {% else if !email.is_empty() %}
-  <p>Awaiting verification for {{ email }}</p>
+  <p class="flow-note accent-caution">Awaiting verification for {{ email }}</p>
   {% else %}
   <p>Add an address to receive vulnerability and end-of-life alerts.</p>
   {% endif %}
@@ -21,7 +21,7 @@
   <p><a href="/alerts">Manage alert preferences</a></p>
   </section>
   <section class="panel stack-list accent-lavender">
-  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Your data</h2>
+  <h2><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Your data</h2>
   <form method="post" action="/account/export">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="button">Download a JSON export</button>
@@ -31,7 +31,7 @@
   {% endif %}
   </section>
   <section class="panel stack-list accent-quiet">
-  <h2><span class="prompt" aria-hidden="true">&gt;_</span> Sessions</h2>
+  <h2><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4m-5 0h10"/></svg> Sessions</h2>
   <form method="post" action="/logout">
     <button type="submit" class="button">Sign out</button>
   </form>
