@@ -2,7 +2,7 @@
 //! on disk. Served under `/static/` with same-origin style and font URLs.
 
 use axum::extract::{Path, rejection::PathRejection};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 pub(crate) const ROUTE: &str = "/static/{*path}";
@@ -11,6 +11,8 @@ struct Asset {
     path: &'static str,
     content_type: &'static str,
     body: &'static [u8],
+    /// The same bytes, compressed by build.rs. Only text large enough to gain.
+    gzip: Option<&'static [u8]>,
 }
 
 const CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
@@ -39,6 +41,18 @@ macro_rules! asset {
             path: $path,
             content_type: $content_type,
             body: include_bytes!(concat!("../assets/", $source)),
+            gzip: None,
+        }
+    };
+    ($path:expr, $source:literal, $content_type:literal, gzip) => {
+        Asset {
+            gzip: Some(include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/",
+                $source,
+                ".gz"
+            ))),
+            ..asset!($path, $source, $content_type)
         }
     };
 }
@@ -48,11 +62,16 @@ static ASSETS: &[Asset] = &[
         path: STYLESHEET_FILE,
         content_type: "text/css; charset=utf-8",
         body: include_bytes!(concat!(env!("OUT_DIR"), "/stackwatch.css")),
+        gzip: Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/stackwatch.css.gz"
+        ))),
     },
     asset!(
         EXPERIENCE_SCRIPT_FILE,
         "experience.js",
-        "text/javascript; charset=utf-8"
+        "text/javascript; charset=utf-8",
+        gzip
     ),
     asset!(
         LOGOUT_SCRIPT_FILE,
@@ -67,7 +86,8 @@ static ASSETS: &[Asset] = &[
     asset!(
         CHAT_SCRIPT_FILE,
         "agent-chat.js",
-        "text/javascript; charset=utf-8"
+        "text/javascript; charset=utf-8",
+        gzip
     ),
     asset!(ICON_SVG_FILE, "stackwatch-icon.svg", "image/svg+xml"),
     asset!(LOGO_DARK_FILE, "stackwatch-logo.png", "image/png"),
@@ -150,29 +170,58 @@ pub async fn favicon() -> Response {
         .into_response()
 }
 
+/// Whether the client lists gzip in `Accept-Encoding` without refusing it (`q=0`).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|coding| {
+            let mut parts = coding.split(';').map(str::trim);
+            parts
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case("gzip"))
+                && !parts.any(|parameter| {
+                    parameter.split_once('=').is_some_and(|(name, weight)| {
+                        name.trim().eq_ignore_ascii_case("q")
+                            && weight.trim().parse::<f32>().is_ok_and(|q| q <= 0.0)
+                    })
+                })
+        })
+}
+
 /// `GET /static/{*path}`.
+///
+/// Only these fixed public files are compressed. Pages are not, because they carry
+/// CSRF tokens beside user-supplied text, which compressed sizes could leak.
 pub async fn serve_asset(
     path: Result<Path<String>, PathRejection>,
+    request_headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     let Path(path) = path.map_err(|_| StatusCode::NOT_FOUND)?;
     let asset = ASSETS
         .iter()
         .find(|asset| asset.path == path)
         .ok_or(StatusCode::NOT_FOUND)?;
-    Ok((
-        [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static(asset.content_type),
-            ),
-            (
-                header::CACHE_CONTROL,
-                HeaderValue::from_static(CACHE_CONTROL),
-            ),
-        ],
-        asset.body,
-    )
-        .into_response())
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(asset.content_type),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(CACHE_CONTROL),
+    );
+    let mut body = asset.body;
+    if let Some(gzip) = asset.gzip {
+        headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+        if accepts_gzip(&request_headers) {
+            headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            body = gzip;
+        }
+    }
+    Ok((headers, body).into_response())
 }
 
 #[cfg(test)]
@@ -516,5 +565,55 @@ mod tests {
         assert!(!css.contains("http://") && !css.contains("https://"));
         assert!(css.contains(":focus-visible { outline: var(--stroke-focus) solid var(--blue)"));
         assert!(css.contains("prefers-reduced-motion: reduce"));
+    }
+
+    #[test]
+    fn compressed_assets_unpack_to_the_served_bytes() {
+        use std::io::Read;
+
+        for asset in ASSETS {
+            let Some(gzip) = asset.gzip else { continue };
+            let mut unpacked = Vec::new();
+            flate2::read::GzDecoder::new(gzip)
+                .read_to_end(&mut unpacked)
+                .unwrap();
+            assert_eq!(unpacked, asset.body, "{}", asset.path);
+            assert!(gzip.len() * 2 < asset.body.len(), "{}", asset.path);
+        }
+    }
+
+    #[tokio::test]
+    async fn assets_are_compressed_only_for_clients_that_accept_it() {
+        use axum::extract::Path;
+        use axum::http::{HeaderMap, HeaderValue};
+
+        async fn encoding(path: &str, accept: Option<&'static str>) -> (bool, bool) {
+            let mut headers = HeaderMap::new();
+            if let Some(accept) = accept {
+                headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static(accept));
+            }
+            let response = super::serve_asset(Ok(Path(path.to_owned())), headers)
+                .await
+                .unwrap();
+            let headers = response.headers();
+            (
+                headers
+                    .get(header::CONTENT_ENCODING)
+                    .is_some_and(|value| value == "gzip"),
+                headers.contains_key(header::VARY),
+            )
+        }
+
+        for accept in ["gzip, deflate, br, zstd", "br;q=1.0, GZIP;q=0.5"] {
+            assert_eq!(encoding(STYLESHEET_FILE, Some(accept)).await, (true, true));
+        }
+        for accept in [None, Some("br"), Some("identity"), Some("gzip;q=0")] {
+            assert_eq!(encoding(STYLESHEET_FILE, accept).await, (false, true));
+        }
+        // Images are already compressed.
+        assert_eq!(
+            encoding(super::LOGO_DARK_FILE, Some("gzip")).await,
+            (false, false)
+        );
     }
 }
