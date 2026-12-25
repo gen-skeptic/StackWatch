@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use time::{Date, Month, OffsetDateTime};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::mpsc;
+use zip::ZipArchive;
 
 use super::{Ecosystem, Error, Result};
 
@@ -189,7 +191,7 @@ impl Client {
             .map_err(|_| Error::Invalid)
     }
 
-    pub(super) async fn osv_full(&self, ecosystem: Ecosystem) -> Result<Vec<OsvRecord>> {
+    pub(super) async fn osv_full(&self, ecosystem: Ecosystem) -> Result<OsvArchive> {
         let mut response = self.get(self.osv_url(ecosystem, "all.zip")?, None).await?;
         expect_ok(&response)?;
         if response
@@ -210,7 +212,7 @@ impl Client {
         }
         file.flush().await.map_err(|_| Error::Io)?;
         let file = file.into_std().await;
-        tokio::task::spawn_blocking(move || parse_archive(file, ecosystem))
+        tokio::task::spawn_blocking(move || OsvArchive::validate(file, ecosystem))
             .await
             .map_err(|_| Error::Io)?
     }
@@ -341,43 +343,108 @@ fn index_entries(
     Ok(complete.then_some(entries))
 }
 
-fn parse_archive(file: File, ecosystem: Ecosystem) -> Result<Vec<OsvRecord>> {
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| Error::Invalid)?;
-    if archive.is_empty() || archive.len() > OSV_ENTRY_LIMIT {
+/// A full export in which every record has passed validation.
+///
+/// The npm export holds over 200,000 records, which take hundreds of megabytes
+/// once parsed. They stay in the scratch file and are parsed again, a batch at
+/// a time, while they are published.
+pub(super) struct OsvArchive {
+    archive: ZipArchive<File>,
+    ecosystem: Ecosystem,
+    pub(super) ids: Vec<String>,
+    pub(super) watermark: OffsetDateTime,
+}
+
+impl OsvArchive {
+    fn validate(file: File, ecosystem: Ecosystem) -> Result<Self> {
+        let mut archive = ZipArchive::new(file).map_err(|_| Error::Invalid)?;
+        if archive.is_empty() || archive.len() > OSV_ENTRY_LIMIT {
+            return Err(Error::Limit);
+        }
+        let mut expanded = 0usize;
+        let mut seen = HashSet::new();
+        let mut ids = Vec::new();
+        let mut watermark = None;
+        for index in 0..archive.len() {
+            let Some(data) = archive_entry(&mut archive, index)? else {
+                continue;
+            };
+            expanded += data.len();
+            if expanded > OSV_EXPANDED_LIMIT {
+                return Err(Error::Limit);
+            }
+            let record: OsvInput = json(&data)?;
+            if !seen.insert(record.id.clone()) {
+                return Err(Error::Invalid);
+            }
+            if let Some(record) = record.normalized(ecosystem)? {
+                watermark = watermark.max(Some(record.modified));
+                ids.push(record.id);
+            }
+        }
+        Ok(Self {
+            archive,
+            ecosystem,
+            ids,
+            watermark: watermark.ok_or(Error::Invalid)?,
+        })
+    }
+
+    /// Parses the records on a blocking thread. At most one finished batch
+    /// waits for the receiver, and dropping the receiver stops the thread.
+    pub(super) fn batches(mut self, size: usize) -> mpsc::Receiver<Result<Vec<OsvRecord>>> {
+        let (sender, receiver) = mpsc::channel(1);
+        tokio::task::spawn_blocking(move || {
+            let mut batch = Vec::with_capacity(size);
+            for index in 0..self.archive.len() {
+                match self.record(index) {
+                    Ok(Some(record)) => batch.push(record),
+                    Ok(None) => continue,
+                    Err(error) => {
+                        let _ = sender.blocking_send(Err(error));
+                        return;
+                    }
+                }
+                if batch.len() == size {
+                    let full = std::mem::replace(&mut batch, Vec::with_capacity(size));
+                    if sender.blocking_send(Ok(full)).is_err() {
+                        return;
+                    }
+                }
+            }
+            if !batch.is_empty() {
+                let _ = sender.blocking_send(Ok(batch));
+            }
+        });
+        receiver
+    }
+
+    fn record(&mut self, index: usize) -> Result<Option<OsvRecord>> {
+        match archive_entry(&mut self.archive, index)? {
+            Some(data) => json::<OsvInput>(&data)?.normalized(self.ecosystem),
+            None => Ok(None),
+        }
+    }
+}
+
+/// The bytes of one JSON record, or `None` for any other kind of entry.
+fn archive_entry(archive: &mut ZipArchive<File>, index: usize) -> Result<Option<Vec<u8>>> {
+    let entry = archive.by_index(index).map_err(|_| Error::Invalid)?;
+    if !entry.is_file() || !entry.name().map_err(|_| Error::Invalid)?.ends_with(".json") {
+        return Ok(None);
+    }
+    if entry.size() > OSV_RECORD_LIMIT as u64 {
         return Err(Error::Limit);
     }
-    let mut expanded = 0usize;
-    let mut seen = HashSet::new();
-    let mut records = Vec::new();
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index).map_err(|_| Error::Invalid)?;
-        if !entry.is_file() || !entry.name().map_err(|_| Error::Invalid)?.ends_with(".json") {
-            continue;
-        }
-        if entry.size() > OSV_RECORD_LIMIT as u64 {
-            return Err(Error::Limit);
-        }
-        let mut data = Vec::new();
-        entry
-            .take(OSV_RECORD_LIMIT as u64 + 1)
-            .read_to_end(&mut data)
-            .map_err(|_| Error::Io)?;
-        expanded += data.len();
-        if data.len() > OSV_RECORD_LIMIT || expanded > OSV_EXPANDED_LIMIT {
-            return Err(Error::Limit);
-        }
-        let record: OsvInput = json(&data)?;
-        if !seen.insert(record.id.clone()) {
-            return Err(Error::Invalid);
-        }
-        if let Some(record) = record.normalized(ecosystem)? {
-            records.push(record);
-        }
+    let mut data = Vec::new();
+    entry
+        .take(OSV_RECORD_LIMIT as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| Error::Io)?;
+    if data.len() > OSV_RECORD_LIMIT {
+        return Err(Error::Limit);
     }
-    if records.is_empty() {
-        return Err(Error::Invalid);
-    }
-    Ok(records)
+    Ok(Some(data))
 }
 
 fn json<T: serde::de::DeserializeOwned>(data: &[u8]) -> Result<T> {
@@ -818,18 +885,72 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn reads_bounded_zip_and_normalizes_package_names() {
-        let file = tempfile::tempfile().unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        zip.start_file(
-            "GHSA-example.json",
-            zip::write::SimpleFileOptions::default(),
+    fn export(entries: &[(&str, &str)]) -> File {
+        let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
+        for (name, body) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap()
+    }
+
+    #[tokio::test]
+    async fn validated_exports_are_read_back_in_order_and_in_batches() {
+        let record = |id: &str, day: u8| {
+            format!(r#"{{"id":"{id}","modified":"2026-12-{day:02}T12:00:00Z"}}"#)
+        };
+        let (one, two, three) = (
+            record("GHSA-one", 1),
+            record("GHSA-two", 3),
+            record("GHSA-three", 2),
+        );
+        let unlicensed = record("OTHER-four", 9);
+        let archive = OsvArchive::validate(
+            export(&[
+                ("GHSA-one.json", &one),
+                ("notes.txt", "not a record"),
+                ("GHSA-two.json", &two),
+                ("OTHER-four.json", &unlicensed),
+                ("GHSA-three.json", &three),
+            ]),
+            Ecosystem::Npm,
         )
         .unwrap();
-        zip.write_all(FIXTURE_OSV.as_bytes()).unwrap();
-        let file = zip.finish().unwrap();
-        let parsed = parse_archive(file, Ecosystem::Pypi).unwrap();
+        assert_eq!(archive.ids, ["GHSA-one", "GHSA-two", "GHSA-three"]);
+        assert_eq!(
+            archive.watermark,
+            timestamp("2026-12-03T12:00:00Z").unwrap()
+        );
+
+        let mut batches = archive.batches(2);
+        let mut read = Vec::new();
+        while let Some(batch) = batches.recv().await {
+            let ids: Vec<_> = batch.unwrap().into_iter().map(|record| record.id).collect();
+            read.push(ids);
+        }
+        assert_eq!(read, [vec!["GHSA-one", "GHSA-two"], vec!["GHSA-three"]]);
+    }
+
+    #[test]
+    fn one_bad_or_repeated_record_rejects_the_whole_export() {
+        let good = r#"{"id":"GHSA-one","modified":"2026-12-01T12:00:00Z"}"#;
+        for bad in [good, "{", r#"{"id":"GHSA-two","modified":"yesterday"}"#] {
+            assert!(matches!(
+                OsvArchive::validate(
+                    export(&[("GHSA-one.json", good), ("GHSA-two.json", bad)]),
+                    Ecosystem::Npm
+                ),
+                Err(Error::Invalid)
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_bounded_zip_and_normalizes_package_names() {
+        let file = export(&[("GHSA-example.json", FIXTURE_OSV)]);
+        let archive = OsvArchive::validate(file, Ecosystem::Pypi).unwrap();
+        let parsed = archive.batches(8).recv().await.unwrap().unwrap();
         assert_eq!(parsed[0].affected.keys().next().unwrap(), "example-library");
         assert_eq!(parsed[0].aliases, ["CVE-2026-99999", "GHSA-example"]);
         assert_eq!(

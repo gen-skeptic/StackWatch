@@ -9,7 +9,7 @@ use sqlx::{
 use time::OffsetDateTime;
 
 use super::feeds::{
-    Client, EolProduct, KevRecord, OsvRecord, Snapshot, docker_identifier, parse_date,
+    Client, EolProduct, KevRecord, OsvArchive, OsvRecord, Snapshot, docker_identifier, parse_date,
 };
 use super::{Ecosystem, Error, Result, record_error};
 
@@ -49,6 +49,7 @@ impl Source {
 
 enum Data {
     Osv(Vec<OsvRecord>, Ecosystem, bool),
+    OsvArchive(OsvArchive, Ecosystem),
     Kev(Snapshot<Vec<KevRecord>>),
     Eol(Snapshot<Vec<EolProduct>>),
 }
@@ -121,7 +122,7 @@ async fn refresh_source(
             };
             match incremental {
                 Some(records) => Data::Osv(records, ecosystem, false),
-                None => Data::Osv(client.osv_full(ecosystem).await?, ecosystem, true),
+                None => Data::OsvArchive(client.osv_full(ecosystem).await?, ecosystem),
             }
         }
     };
@@ -166,7 +167,7 @@ async fn publish(
     );
     let kind = if checkpoint.last_success_at.is_none() {
         RunKind::Bootstrap
-    } else if matches!(&data, Data::Osv(_, _, true)) {
+    } else if matches!(&data, Data::Osv(_, _, true) | Data::OsvArchive(..)) {
         RunKind::Reconcile
     } else {
         RunKind::Incremental
@@ -184,28 +185,54 @@ async fn publish(
     let bootstrap = kind == RunKind::Bootstrap;
     let mut count = checkpoint.record_count;
     let mut missing = 0_i32;
-    let mut etag = checkpoint.etag.as_deref();
-    let mut modified = checkpoint.last_modified.as_deref();
+    let mut etag = checkpoint.etag.clone();
+    let mut modified = checkpoint.last_modified.clone();
     let mut full = false;
     let mut watermark = checkpoint.watermark;
-    match &data {
+    match data {
         Data::Osv(records, ecosystem, reconcile) => {
-            full = *reconcile;
-            (count, missing) =
-                publish_osv(&mut tx, *ecosystem, records, bootstrap, run_id, *reconcile).await?;
+            full = reconcile;
+            if reconcile {
+                let ids: Vec<_> = records.iter().map(|record| record.id.as_str()).collect();
+                missing = mark_missing(&mut tx, ecosystem, &ids).await?;
+            }
+            for chunk in records.chunks(BATCH_SIZE) {
+                publish_osv(&mut tx, ecosystem, chunk, bootstrap, run_id).await?;
+            }
+            count = finish_osv(&mut tx, ecosystem).await?;
             watermark = records
                 .iter()
                 .map(|record| record.modified)
                 .chain(watermark)
                 .max();
         }
+        Data::OsvArchive(mut archive, ecosystem) => {
+            full = true;
+            let ids = std::mem::take(&mut archive.ids);
+            missing = mark_missing(&mut tx, ecosystem, &ids).await?;
+            watermark = watermark.max(Some(archive.watermark));
+            let expected = ids.len();
+            drop(ids);
+            let mut published = 0;
+            let mut batches = archive.batches(BATCH_SIZE);
+            while let Some(batch) = batches.recv().await {
+                let batch = batch?;
+                published += batch.len();
+                publish_osv(&mut tx, ecosystem, &batch, bootstrap, run_id).await?;
+            }
+            if published != expected {
+                // The parser stopped early, so the snapshot is incomplete.
+                return Err(Error::Io);
+            }
+            count = finish_osv(&mut tx, ecosystem).await?;
+        }
         Data::Kev(Snapshot::Changed { records, validator }) => {
             count = i32::try_from(records.len()).map_err(|_| Error::Limit)?;
             if i64::from(count) * 10 < i64::from(checkpoint.record_count) * 9 {
                 return Err(Error::Invalid);
             }
-            missing = publish_kev(&mut tx, records, bootstrap, run_id).await?;
-            modified = validator.as_deref();
+            missing = publish_kev(&mut tx, &records, bootstrap, run_id).await?;
+            modified = validator;
         }
         Data::Eol(Snapshot::Changed { records, validator }) => {
             count = i32::try_from(records.len()).map_err(|_| Error::Limit)?;
@@ -213,8 +240,8 @@ async fn publish(
             if i64::from(count) * 10 < i64::from(checkpoint.record_count) * 9 {
                 return Err(Error::Invalid);
             }
-            publish_eol(&mut tx, records, bootstrap, run_id).await?;
-            etag = validator.as_deref();
+            publish_eol(&mut tx, &records, bootstrap, run_id).await?;
+            etag = validator;
         }
         Data::Eol(Snapshot::Unchanged) => {
             // A calendar boundary can change a finding even when the feed is unchanged.
@@ -284,51 +311,56 @@ async fn record_failure(pool: &PgPool, source: Source, started: OffsetDateTime) 
     Ok(())
 }
 
+/// Flags stored advisories that a full export no longer lists.
+async fn mark_missing<T: AsRef<str>>(
+    tx: &mut Transaction<'_, Postgres>,
+    ecosystem: Ecosystem,
+    ids: &[T],
+) -> Result<i32> {
+    let ids: Vec<_> = ids.iter().map(AsRef::as_ref).collect();
+    let missing = query(
+        "UPDATE catalog.osv_advisory SET missing_since = pg_catalog.now()
+           WHERE source = $1 AND missing_since IS NULL AND NOT (id = ANY($2))",
+    )
+    .bind(ecosystem.source())
+    .bind(ids)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    i32::try_from(missing).map_err(|_| Error::Limit)
+}
+
 async fn publish_osv(
     tx: &mut Transaction<'_, Postgres>,
     ecosystem: Ecosystem,
-    records: &[OsvRecord],
+    chunk: &[OsvRecord],
     bootstrap: bool,
     run_id: i64,
-    full: bool,
-) -> Result<(i32, i32)> {
-    let source = ecosystem.source();
-    let mut missing = 0;
-    if full {
-        let ids: Vec<_> = records.iter().map(|record| record.id.as_str()).collect();
-        missing = query(
-            "UPDATE catalog.osv_advisory SET missing_since = pg_catalog.now()
-               WHERE source = $1 AND missing_since IS NULL AND NOT (id = ANY($2))",
-        )
-        .bind(source)
-        .bind(ids)
-        .execute(&mut **tx)
-        .await?
-        .rows_affected();
-    }
-    for chunk in records.chunks(BATCH_SIZE) {
-        let updated = upsert_osv_batch(tx, source, chunk, run_id, bootstrap).await?;
-        let changed: Vec<_> = chunk
-            .iter()
-            .filter(|record| updated.contains(&record.id))
-            .collect();
-        let conditions_to_replace: Vec<_> = changed
-            .iter()
-            .copied()
-            .filter(|record| record.withdrawn.is_none() || !record.affected.is_empty())
-            .collect();
-        upsert_affected(tx, ecosystem, &conditions_to_replace).await?;
-        merge_groups(tx, &changed).await?;
-    }
+) -> Result<()> {
+    let updated = upsert_osv_batch(tx, ecosystem.source(), chunk, run_id, bootstrap).await?;
+    let changed: Vec<_> = chunk
+        .iter()
+        .filter(|record| updated.contains(&record.id))
+        .collect();
+    let conditions_to_replace: Vec<_> = changed
+        .iter()
+        .copied()
+        .filter(|record| record.withdrawn.is_none() || !record.affected.is_empty())
+        .collect();
+    upsert_affected(tx, ecosystem, &conditions_to_replace).await?;
+    merge_groups(tx, &changed).await
+}
+
+async fn finish_osv(tx: &mut Transaction<'_, Postgres>, ecosystem: Ecosystem) -> Result<i32> {
     // The index is keyed by source and package. Queue each live subject once
     // on a full refresh or after changed advisories / alias-group membership.
     enqueue_ecosystem(tx, ecosystem).await?;
-    let count: i32 =
+    Ok(
         query_scalar("SELECT count(*)::int FROM catalog.osv_advisory WHERE source = $1")
-            .bind(source)
+            .bind(ecosystem.source())
             .fetch_one(&mut **tx)
-            .await?;
-    Ok((count, i32::try_from(missing).map_err(|_| Error::Limit)?))
+            .await?,
+    )
 }
 
 async fn upsert_osv_batch(
